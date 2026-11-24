@@ -1,0 +1,318 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-display: var(--font-space-grotesk), sans-serif;
+  --font-sans: var(--font-inter), sans-serif;
+  --font-mono: var(--font-geist-mono);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-gold: var(--gold);
+  --color-gold-soft: var(--gold-soft);
+  --color-ink: var(--ink);
+  --color-panel: var(--panel);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/*
+  GLM visual direction (owner brief): premium dark store, single champagne-gold
+  accent used sparingly on the key action, generous whitespace, 1px hairlines.
+  Dark is a brand decision from the owner's brief, not a default.
+*/
+:root {
+  --radius: 0.75rem;
+  --ink: #0a0a0a;
+  --panel: #131313;
+  --gold: #c9a96e;
+  --gold-soft: rgba(201, 169, 110, 0.14);
+  --background: #0a0a0a;
+  --foreground: #f5f5f5;
+  --card: #111111;
+  --card-foreground: #f5f5f5;
+  --popover: #141414;
+  --popover-foreground: #f5f5f5;
+  --primary: #c9a96e;
+  --primary-foreground: #0a0a0a;
+  --secondary: #1b1b1b;
+  --secondary-foreground: #f5f5f5;
+  --muted: #1b1b1b;
+  --muted-foreground: #a3a3a3;
+  --accent: #1e1c17;
+  --accent-foreground: #e8d5ae;
+  --destructive: #e5484d;
+  --destructive-foreground: #ffffff;
+  --border: rgba(255, 255, 255, 0.09);
+  --input: rgba(255, 255, 255, 0.12);
+  --ring: rgba(201, 169, 110, 0.55);
+  --chart-1: #c9a96e;
+  --chart-2: #8f8f8f;
+  --chart-3: #6f6f6f;
+  --chart-4: #4f4f4f;
+  --chart-5: #373737;
+  --sidebar: #0d0d0d;
+  --sidebar-foreground: #f5f5f5;
+  --sidebar-primary: #c9a96e;
+  --sidebar-primary-foreground: #0a0a0a;
+  --sidebar-accent: #1b1b1b;
+  --sidebar-accent-foreground: #f5f5f5;
+  --sidebar-border: rgba(255, 255, 255, 0.09);
+  --sidebar-ring: rgba(201, 169, 110, 0.55);
+}
+
+html {
+  background: var(--ink);
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
+/* HP: SELURUH tampilan otomatis mengecil proporsional (semua ukuran Tailwind
+   berbasis rem ikut menyusut ~12%) — desktop/tablet besar tetap ukuran normal. */
+@media (max-width: 640px) {
+  html { font-size: 14px; }
+}
+@media (min-width: 641px) and (max-width: 768px) {
+  html { font-size: 15px; }
+}
+
+body {
+  background: var(--ink);
+  color: var(--foreground);
+  font-family: var(--font-inter), sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
+.font-display {
+  font-family: var(--font-space-grotesk), sans-serif;
+}
+
+::selection {
+  background: rgba(201, 169, 110, 0.35);
+  color: #ffffff;
+}
+
+/* thin elegant scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.16); border-radius: 99px; }
+*::-webkit-scrollbar-track { background: transparent; }
+
+/* hairline panel */
+.hairline {
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+/* primary gold action */
+.btn-gold {
+  background: linear-gradient(180deg, #d8b87c 0%, #c9a96e 55%, #b8975f 100%);
+  color: #0a0a0a;
+  font-weight: 600;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s, filter 0.35s;
+  box-shadow: 0 0 0 1px rgba(201, 169, 110, 0.4), 0 8px 30px -12px rgba(201, 169, 110, 0.45);
+}
+.btn-gold:hover {
+  filter: brightness(1.07);
+  box-shadow: 0 0 0 1px rgba(201, 169, 110, 0.55), 0 10px 38px -10px rgba(201, 169, 110, 0.6);
+}
+.btn-gold:active { transform: scale(0.98); }
+
+.btn-outline {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  transition: border-color 0.35s, background 0.35s, transform 0.35s;
+}
+.btn-outline:hover {
+  border-color: rgba(201, 169, 110, 0.55);
+  background: rgba(201, 169, 110, 0.07);
+}
+
+/* glass used sparingly: navbar + dynamic island only */
+.glass {
+  background: rgba(10, 10, 10, 0.62);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+}
+
+/* floating laptop */
+@keyframes floaty {
+  0%, 100% { transform: translateY(-8px) rotate(-0.4deg); }
+  50% { transform: translateY(10px) rotate(0.4deg); }
+}
+.floaty { animation: floaty 7s ease-in-out infinite; }
+
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgba(201, 169, 110, 0.45); }
+  70% { box-shadow: 0 0 0 16px rgba(201, 169, 110, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(201, 169, 110, 0); }
+}
+.pulse-ring { animation: pulse-ring 2.6s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+
+@keyframes blink-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.blink-dot { animation: blink-dot 1.6s ease-in-out infinite; }
+
+@keyframes marquee-x {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+/* iklan berjalan terus ke kiri tanpa berhenti (loop mulus) */
+.marquee-track {
+  animation: marquee-x 22s linear infinite;
+  will-change: transform;
+}
+.marquee-track:hover { animation-play-state: running; }
+
+@keyframes scroll-wheel {
+  0% { transform: translateY(0); opacity: 1; }
+  70% { transform: translateY(10px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 0; }
+}
+.scroll-wheel { animation: scroll-wheel 1.8s ease-in-out infinite; }
+
+/* marquee vertikal testimoni: jalur bergerak terus dari bawah ke atas (loop mulus) */
+@keyframes marquee-y {
+  from { transform: translateY(0); }
+  to { transform: translateY(-50%); }
+}
+.glm-marquee {
+  animation: marquee-y var(--marquee-dur, 36s) linear infinite;
+  will-change: transform;
+}
+/* pengguna mengarahkan kursor ke satu jalur: jalur itu berhenti biar bisa dibaca */
+.glm-lane:hover .glm-marquee { animation-play-state: paused; }
+
+/* tepi buram atas/bawah area marquee: blur beneran lewat backdrop-filter + fade warna latar */
+.glm-veil {
+  pointer-events: none;
+  backdrop-filter: blur(9px);
+  -webkit-backdrop-filter: blur(9px);
+}
+
+.typed-cursor {
+  color: var(--gold);
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .floaty, .pulse-ring, .marquee-track, .scroll-wheel, .blink-dot, .glm-marquee { animation: none; }
+  * { transition-duration: 0.01ms !important; }
+}
+
+/* hormati preferensi gerakan minimal: iklan berjalan berhenti, kartu jadi statis */
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track { animation: none; }
+}
+
+/* dinding foto drift ala react-bits: dua baris geser pelan berlawanan arah */
+@keyframes drift-x {
+  from { transform: translateX(-3.5%); }
+  to { transform: translateX(3.5%); }
+}
+.drift-row {
+  animation: drift-x 38s ease-in-out infinite alternate;
+  will-change: transform;
+}
+.drift-row.drift-rev { animation-duration: 54s; animation-direction: alternate-reverse; }
+
+/* latar aurora halaman chat pelanggan */
+@keyframes aurora-a {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(6vw, 4vh) scale(1.12); }
+}
+@keyframes aurora-b {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(-7vw, -5vh) scale(0.94); }
+}
+.aurora-a { animation: aurora-a 16s ease-in-out infinite; }
+.aurora-b { animation: aurora-b 21s ease-in-out infinite; }
+
+/* pesan chat muncul saat di-scroll */
+@keyframes chat-pop {
+  from { opacity: 0; transform: translateY(26px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.chat-pop { animation: chat-pop 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* foto dinding drift: naik-turun pelan (naik turun per tile, durasi/delay via inline style) */
+@keyframes bob-y {
+  from { transform: translateY(-10px); }
+  to { transform: translateY(10px); }
+}
+.bob { animation: bob-y 6s ease-in-out infinite alternate; }
+
+/* kolom foto kartu testimoni: berjalan NAIK-TURUN mulus tanpa henti
+   (isi kolom digandakan sekali; geser -50% = loop sempurna) */
+@keyframes drift-up {
+  from { transform: translateY(0); }
+  to { transform: translateY(-50%); }
+}
+@keyframes drift-down {
+  from { transform: translateY(-50%); }
+  to { transform: translateY(0); }
+}
+.drift-col { will-change: transform; }
+.drift-col.drift-up { animation: drift-up 26s linear infinite; }
+.drift-col.drift-down { animation: drift-down 26s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .drift-col.drift-up, .drift-col.drift-down { animation: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bob, .drift-row, .aurora-a, .aurora-b { animation: none; }
+}
+
+/* pill kaca (Glass Surface) untuk tombol otak mengambang */
+.glass-pill {
+  background: rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(16px) saturate(1.3);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+/* CHAT BARU MASUK: kedip 5 detik (1s x 5 lembatan emas) */
+@keyframes chat-kedip-key {
+  0%, 100% {
+    box-shadow: 0 0 0 3px rgba(201, 169, 110, 0.85), 0 0 24px rgba(201, 169, 110, 0.35);
+    border-color: rgba(201, 169, 110, 0.95);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(201, 169, 110, 0.05), 0 0 6px rgba(201, 169, 110, 0.15);
+    border-color: rgba(201, 169, 110, 0.3);
+  }
+}
+.chat-kedip {
+  animation: chat-kedip-key 1s ease-in-out 5;
+}
