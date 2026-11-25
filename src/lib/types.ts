@@ -174,9 +174,4 @@ export const LOCAL_IMAGES = [
   '/laptops/thinkpad.jpg',
 ]
 
-export const CATEGORY_LABELS: Record<string, string> = {
-  gaming: 'Gaming',
-  kantor: 'Kerja / Office',
-  desain: 'Desain',
-  ultrabook: 'Ultrabook',
-}
+
