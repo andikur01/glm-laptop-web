@@ -16,7 +16,7 @@ import {
 
 /** Panel Auto-Post FB (dashboard admin). Token GitHub tidak pernah dikirim ke browser. */
 
-const FILE_MAP: Record<string, string> = { stok: 'stok.json', jadwal: 'jadwal.json', riwayat: 'riwayat_post.json' }
+const FILE_MAP: Record<string, string> = { stok: 'stok.json', jadwal: 'jadwal.json', riwayat: 'riwayat_post.json', cookies: 'cookies.json' }
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth()

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   Github, RefreshCw, Save, Send, UploadCloud, Clock, CheckCircle2, XCircle,
-  Plus, X, Facebook, History,
+  Plus, X, Facebook, History, ChevronRight, ChevronDown, Cookie, Loader2, Pencil,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/format'
@@ -55,6 +55,10 @@ export default function AutoPostPage() {
   const [riwayat, setRiwayat] = useState<Riwayat[]>([])
   const [stokJumlah, setStokJumlah] = useState<number | null>(null)
   const [busy, setBusy] = useState('')
+  const [cookiesOpen, setCookiesOpen] = useState(false)
+  const [cookiesEdit, setCookiesEdit] = useState(false)
+  const [cookiesVal, setCookiesVal] = useState('')
+  const [cookiesCount, setCookiesCount] = useState(0)
 
   const muatSemua = async () => {
     try {
@@ -70,6 +74,11 @@ export default function AutoPostPage() {
         ])
         setRiwayat(Array.isArray(rw.data) ? rw.data : [])
         setStokJumlah(Array.isArray(st.data) ? st.data.length : null)
+        const ck = await api<{ ok: boolean; cookies: string; count: number }>('/api/github/cookies').catch(() => null)
+        if (ck) {
+          setCookiesVal(ck.cookies || '')
+          setCookiesCount(ck.count || 0)
+        }
       }
     } catch {
       // token belum ada / offline — panel tetap tampil
@@ -160,6 +169,23 @@ export default function AutoPostPage() {
     setJadwal({ ...jadwal, jam_dasar: [...jadwal.jam_dasar, '20:00'] })
   }
 
+  const simpanCookies = async () => {
+    setBusy('cookies')
+    try {
+      const r = await api<{ ok: boolean; pesan: string }>('/api/github/cookies', {
+        method: 'POST',
+        json: { cookies: cookiesVal },
+      })
+      toast.success(r.pesan || 'Cookies FB tersimpan!')
+      setCookiesEdit(false)
+      setCookiesOpen(false)
+      await muatSemua()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan cookies')
+    }
+    setBusy('')
+  }
+
   return (
     <div className="space-y-5">
       {/* ===== HEADER ===== */}
@@ -221,6 +247,85 @@ export default function AutoPostPage() {
             </span>
           )}
         </div>
+      </div>
+
+      {/* ===== COOKIES FACEBOOK (LIPAT > / v + EDIT / SAVE) ===== */}
+      <div className={KARTU}>
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setCookiesOpen((v) => !v)}
+            className="flex items-center gap-2 text-left cursor-pointer group"
+          >
+            {cookiesOpen ? (
+              <ChevronDown className="w-4 h-4 text-[#C9A96E]" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="w-4 h-4 text-[#C9A96E]" aria-hidden="true" />
+            )}
+            <Cookie className="w-4 h-4 text-[#C9A96E]" aria-hidden="true" />
+            <span className="text-sm font-semibold text-[#F5F5F5] group-hover:text-[#C9A96E] transition-colors">
+              Cookies Akun Facebook
+            </span>
+            {cookiesVal ? (
+              <span className="ml-1 text-[10px] bg-emerald-500/12 text-emerald-300 border border-emerald-500/30 rounded-full px-2 py-0.5">
+                tersimpan ({cookiesCount || "aktif"})
+              </span>
+            ) : (
+              <span className="ml-1 text-[10px] bg-white/[0.06] text-[#9C9C9C] border border-white/10 rounded-full px-2 py-0.5">
+                belum diisi
+              </span>
+            )}
+          </button>
+
+          {!cookiesEdit ? (
+            <button
+              type="button"
+              onClick={() => {
+                setCookiesOpen(true)
+                setCookiesEdit(true)
+              }}
+              disabled={!tokenSet}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-[#C9A96E]/40 text-xs font-medium text-[#C9A96E] hover:bg-[#C9A96E]/10 cursor-pointer disabled:opacity-50"
+            >
+              <Pencil className="w-3.5 h-3.5" aria-hidden="true" /> Edit Cookies
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={simpanCookies}
+              disabled={busy === "cookies"}
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl btn-gold text-xs font-semibold text-[#1a1a1a] cursor-pointer disabled:opacity-60"
+            >
+              {busy === "cookies" ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> Menyimpan...
+                </>
+              ) : (
+                <>
+                  <Save className="w-3.5 h-3.5" aria-hidden="true" /> Save
+                </>
+              )}
+            </button>
+          )}
+        </div>
+
+        {cookiesOpen && (
+          <div className="mt-3.5">
+            <textarea
+              rows={5}
+              readOnly={!cookiesEdit}
+              value={cookiesVal}
+              onChange={(e) => setCookiesVal(e.target.value)}
+              placeholder="Tempel JSON cookies dari Cookie-Editor (atau format c_user=...; xs=...) di sini..."
+              className={`w-full rounded-xl bg-white/[0.04] hairline p-3 text-xs font-mono text-[#F5F5F5] outline-none placeholder:text-[#6f6f6f] ${
+                cookiesEdit ? "border-[#C9A96E]/60 focus:border-[#C9A96E]" : "opacity-80 cursor-default"
+              }`}
+            />
+            <p className="mt-1.5 text-[11px] text-[#8A8A8A]">
+              Tersimpan permanen di <span className="text-[#C9A96E] font-mono">cookies.json</span> pada repo bot. Klik panah di judul untuk melipat tampilan.
+            </p>
+          </div>
+        )}
       </div>
 
       {/* ===== 2. SINKRON & POST SEKARANG ===== */}

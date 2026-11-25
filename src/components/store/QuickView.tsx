@@ -16,12 +16,7 @@ export default function QuickView() {
   const kategoriStore = useApp((s) => s.categories)
   const kategoriDb = kategoriStore.length
     ? kategoriStore
-    : [
-        { key: 'gaming', label: 'Gaming' },
-        { key: 'kantor', label: 'Kerja / Office' },
-        { key: 'desain', label: 'Desain' },
-        { key: 'ultrabook', label: 'Ultrabook' },
-      ]
+    : []
   const addToCart = useApp((s) => s.addToCart)
   const open = !!product
 
