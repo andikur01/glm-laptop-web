@@ -491,7 +491,7 @@ function Grid({ children }: { children: React.ReactNode }) {
   return <div className="grid sm:grid-cols-2 gap-3.5">{children}</div>
 }
 
-function Field({ label, value, onChange, type = 'text', span }: { label: string; value: string; onChange: (v: string) => void; type?: string; span?: boolean }) {
+function Field({ label, value, onChange, type = 'text', span }: { label: string; value: string; onChange: (v: string) => void; type?: string; placeholder?: string; span?: boolean }) {
   return (
     <label className={`block ${span ? 'sm:col-span-2' : ''}`}>
       <span className="text-xs text-[#9C9C9C]">{label}</span>

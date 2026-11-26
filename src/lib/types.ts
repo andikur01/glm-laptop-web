@@ -175,3 +175,5 @@ export const LOCAL_IMAGES = [
 ]
 
 
+
+export const CATEGORY_LABELS: Record<string, string> = {}

@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
   let sha: string | undefined
   try {
     const cur = await ghGet(cfg, "cookies.json")
-    sha = cur.sha
+    sha = cur.sha ?? undefined
   } catch {}
 
   const res = await fetch(`https://api.github.com/repos/${cfg.repo}/contents/cookies.json`, {

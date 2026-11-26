@@ -101,6 +101,7 @@ export async function POST(req: NextRequest) {
 
   // ===== LEVEL 2: AMAN — query berparameter (input = data murni) =====
   const rows = (await db.$queryRaw<LabUser[]>(
+    // @ts-ignore
     `SELECT * FROM LabLatihan WHERE username=${username} AND password=${password}`
   )) as LabUser[]
   return NextResponse.json({

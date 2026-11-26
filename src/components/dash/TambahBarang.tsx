@@ -45,12 +45,12 @@ export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
     : Object.entries(CATEGORY_LABELS).map(([key, label]) => ({ key, label }))
   const user = useApp((s) => s.user)
   const [metode, setMetode] = useState<Metode>(null)
+  const [zipPct, setZipPct] = useState<number>(0)
   const [kandidat, setKandidat] = useState<Kandidat[]>([])
   const [diabaikan, setDiabaikan] = useState<string[]>([])
   const [konfirmasi, setKonfirmasi] = useState(false)
   const [memproses, setMemproses] = useState(false)
   const [menyimpan, setMenyimpan] = useState(false)
-  const [zipPct, setZipPct] = useState ({zipPct > 0 ? `${zipPct}%` : \"10%\"})<number>(0) /* PATCHED_ZIP_PCT */
 
   const buka = (m: Exclude<Metode, null>) => setMetode(m)
   const tutup = () => setMetode(null)
@@ -330,7 +330,7 @@ function ImporFile({
         className="btn-gold inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-sm disabled:opacity-60"
       >
         <Upload className="h-4 w-4" aria-hidden="true" />
-        {memproses ? 'Memproses...' : label}
+        {memproses ? 'Memproses... ({zipPct > 0 ? `${zipPct}%` : \"15%\"})' : label}
       </button>
       <input
         ref={ref}
