@@ -1,3 +1,4 @@
+import { parseStok } from '@/lib/parseStok'
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate'
 'use client'
 
@@ -110,6 +111,66 @@ async function racikZipTerbaruMaxVercel(file: File, onPct: (p: number) => void):
   return new File([hasilZip], file.name, { type: "application/zip" })
 }
 
+async function kompresFileFoto(file: File): Promise<string> {
+  try {
+    const url = URL.createObjectURL(file)
+    const img = await new Promise<HTMLImageElement>((res, rej) => {
+      const el = new Image()
+      el.onload = () => res(el)
+      el.onerror = rej
+      el.src = url
+    })
+    URL.revokeObjectURL(url)
+    const maxW = 540
+    const scale = img.width > maxW ? maxW / img.width : 1
+    const canvas = document.createElement("canvas")
+    canvas.width = Math.max(1, Math.round(img.width * scale))
+    canvas.height = Math.max(1, Math.round(img.height * scale))
+    const ctx = canvas.getContext("2d")
+    if (!ctx) return ""
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL("image/jpeg", 0.65)
+  } catch {
+    return ""
+  }
+}
+
+async function prosesFolderLokal(files: FileList, onPct: (p: number) => void) {
+  onPct(15)
+  const semuaFile = Array.from(files)
+  const txtFiles = semuaFile
+    .filter((f) => f.name.toLowerCase().endsWith(".txt"))
+    .sort((a, b) => b.size - a.size)
+  if (!txtFiles.length) throw new Error("Di dalam folder tidak ditemukan file chat .txt")
+
+  const teksPenuh = await txtFiles[0].text()
+  const baris = teksPenuh.split(/\r?\n/)
+  // Ambil 1.500 baris paling bawah (terbaru) agar unit lama terbuang otomatis
+  const teksTerbaru = baris.slice(-1500).join("\n")
+
+  const fotoDibutuhkan = new Set<string>()
+  for (const m of teksTerbaru.matchAll(/([\w\-]+\.(?:jpe?g|png|webp))/gi)) {
+    fotoDibutuhkan.add(m[1].toLowerCase())
+  }
+
+  onPct(40)
+  const fileFotoTerpilih = semuaFile.filter((f) => fotoDibutuhkan.has(f.name.toLowerCase()))
+  const fotoMap = new Map<string, string>()
+
+  for (let i = 0; i < fileFotoTerpilih.length; i++) {
+    const f = fileFotoTerpilih[i]
+    const dataUrl = await kompresFileFoto(f)
+    if (dataUrl) fotoMap.set(f.name.toLowerCase(), dataUrl)
+    if (i % 4 === 0) {
+      onPct(Math.min(92, 40 + Math.floor(((i + 1) / Math.max(1, fileFotoTerpilih.length)) * 52)))
+      await new Promise((r) => setTimeout(r, 0))
+    }
+  }
+
+  onPct(96)
+  return parseStok(teksTerbaru, fotoMap)
+}
+
 export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
   const kategoriStore = useApp((s) => s.categories)
   const kategoriDb = kategoriStore.length
@@ -128,6 +189,25 @@ export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
   const tutup = () => setMetode(null)
 
   if (!user || (user.role !== 'OWNER' && user.role !== 'STAFF')) return null
+
+  const prosesFolder = async (files: FileList | null) => {
+    if (!files || files.length === 0) return
+    setMemproses(true)
+    setZipPct(10)
+    try {
+      const hasil = await prosesFolderLokal(files, setZipPct)
+      setKandidat(hasil.produk as unknown as Kandidat[])
+      setDiabaikan(hasil.diabaikan)
+      setMetode(null)
+      setKonfirmasi(true)
+      toast.success(`${hasil.produk.length} unit terbaru terdeteksi — hapus yang tidak perlu lalu simpan`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal membaca folder")
+    } finally {
+      setMemproses(false)
+      setZipPct(0)
+    }
+  }
 
   const prosesFile = async (file: File | null, teksTempel: string) => {
     setMemproses(true)
@@ -172,8 +252,13 @@ export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
     if (!kandidat.length) return
     setMenyimpan(true)
     try {
-      const d = await api<{ jumlah: number }>('/api/products/bulk', { method: 'POST', json: { produk: kandidat } })
-      toast.success(`${d.jumlah} unit masuk katalog!`)
+      let totalMasuk = 0
+      for (let i = 0; i < kandidat.length; i += 5) {
+        const batch = kandidat.slice(i, i + 5)
+        const d = await api<{ jumlah: number }>('/api/products/bulk', { method: 'POST', json: { produk: batch } })
+        totalMasuk += d.jumlah
+      }
+      toast.success(`${totalMasuk} unit masuk katalog!`)
       setKonfirmasi(false)
       setKandidat([])
       setDiabaikan([])
@@ -254,6 +339,19 @@ export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
               memproses={memproses}
               onFile={(f) => prosesFile(f, '')}
             />
+            <label className="mt-2 w-full h-11 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 text-sm font-medium inline-flex items-center justify-center gap-2 cursor-pointer transition">
+              <input
+                type="file"
+                className="hidden"
+                multiple
+                {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+                onChange={(e) => {
+                  prosesFolder(e.target.files)
+                  e.target.value = ""
+                }}
+              />
+              <span>Pilih Folder Hasil Ekstrak WA (Anti-Limit)</span>
+            </label>
           </HeaderModal>
         </Overlay>
       )}
