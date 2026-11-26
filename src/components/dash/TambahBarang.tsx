@@ -59,6 +59,10 @@ export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
 
   const prosesFile = async (file: File | null, teksTempel: string) => {
     setMemproses(true)
+    setZipPct(8)
+    const timer = setInterval(() => {
+      setZipPct((p) => (p < 92 ? p + Math.max(1, Math.floor((95 - p) / 6)) : p))
+    }, 450)
     try {
       let hasil: { produk: Kandidat[]; diabaikan: string[] }
       if (file) {
@@ -83,7 +87,9 @@ export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal memproses file')
     } finally {
+      clearInterval(timer)
       setMemproses(false)
+      setZipPct(0)
     }
   }
 

@@ -130,22 +130,6 @@ function normalisasiAngka(s: string): number {
 
 // ---------------- ekstrak unit ----------------
 function potongNama(teks: string): string {
-  /* PATCHED_FULL_MODEL */
-  const baris = teks.split(/\r?\n/).map(b => b.trim()).filter(Boolean);
-  for (const b of baris) {
-    let bersih = b
-      .replace(/^[-*•#>\d.)\s]+/, "")
-      .replace(/\b(?:rp\.?\s*)?\d+[.,\d]*\s*(?:juta|jt|ribu|rb|k)\b.*/i, "")
-      .replace(/[,|\-–—]\s*(?:bisa\s*nego|nego|bergaransi|garansi|mulus|minus|fullset|unit\s*only|charger|ori|original|second|bekas|baru).*$/i, "")
-      .replace(/\s+/g, " ")
-      .trim();
-    if (bersih.length >= 4 && !/^(?:spek|spesifikasi|ram|ssd|hdd|vga|gpu|layar|screen|harga|minus|kelengkapan|kondisi)\b/i.test(bersih)) {
-      return bersih.slice(0, 80);
-    }
-  }
-  return "";
-}
-function _potongNamaLama(teks: string): string {
   // potong sebelum kata harga/spesifikasi/minus
   const batas = teks.search(
     /(\brp\b|\d+\s*(juta|jt|ribu|rb|k)\b|core\s*(i|ultra)|ryzen|rtx|gtx|\d+\s*gb|\d+\s*ssd|ssd\b|minus|kondisi|\d{2}\s*(inch|inc|")|layar|baterai|gw|gua|saya|ready|stok)/i
@@ -238,7 +222,11 @@ function ekstrakUnit(teks: string): Omit<KandidatProduk, 'image' | 'sumber'> | n
   const punyaIdentitas = brand || cpu || gpu || /rog|tuf|legion|nitro|predator|victus|katana|thinkpad|macbook|vivobook|ideapad|aspire|xps/i.test(name)
 
   return {
-    name: name.slice(0, 80),
+    name: (() => {
+      const mSeri = brand ? teks.match(new RegExp(`\\b${brand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+([a-z0-9][a-z0-9\\-/]{1,18})`, "i")) : null;
+      const full = (mSeri && name.split(/\s+/).length === 1 && !/^(ram|ssd|hdd|core|ryzen|intel|amd|gen|inch|gb|tb|rp)$/i.test(mSeri[1])) ? `${name} ${mSeri[1]}` : name;
+      return full.slice(0, 80);
+    })(),
     brand: kapitalBrand(brand || name.split(' ')[0]),
     category: tebakKategori(teks, brand, gpu),
     cpu: cpu || '-',
