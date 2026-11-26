@@ -135,17 +135,16 @@ async function kompresFileFoto(file: File): Promise<string> {
   }
 }
 
-async function prosesFolderLokal(files: FileList, onPct: (p: number) => void) {
+async function prosesBanyakFileLokal(files: FileList, onPct: (p: number) => void) {
   onPct(15)
   const semuaFile = Array.from(files)
   const txtFiles = semuaFile
     .filter((f) => f.name.toLowerCase().endsWith(".txt"))
     .sort((a, b) => b.size - a.size)
-  if (!txtFiles.length) throw new Error("Di dalam folder tidak ditemukan file chat .txt")
+  if (!txtFiles.length) throw new Error("Tidak ada file chat .txt yang terpilih — tekan Ctrl+A di dalam folder hasil ekstrak WA")
 
   const teksPenuh = await txtFiles[0].text()
   const baris = teksPenuh.split(/\r?\n/)
-  // Ambil 1.500 baris paling bawah (terbaru) agar unit lama terbuang otomatis
   const teksTerbaru = baris.slice(-1500).join("\n")
 
   const fotoDibutuhkan = new Set<string>()
@@ -179,6 +178,7 @@ export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
   const user = useApp((s) => s.user)
   const [metode, setMetode] = useState<Metode>(null)
   const [zipPct, setZipPct] = useState<number>(0)
+  const multiFileRef = useRef<HTMLInputElement | null>(null)
   const [kandidat, setKandidat] = useState<Kandidat[]>([])
   const [diabaikan, setDiabaikan] = useState<string[]>([])
   const [konfirmasi, setKonfirmasi] = useState(false)
@@ -195,7 +195,7 @@ export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
     setMemproses(true)
     setZipPct(10)
     try {
-      const hasil = await prosesFolderLokal(files, setZipPct)
+      const hasil = await prosesBanyakFileLokal(files, setZipPct)
       setKandidat(hasil.produk as unknown as Kandidat[])
       setDiabaikan(hasil.diabaikan)
       setMetode(null)
@@ -203,6 +203,25 @@ export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
       toast.success(`${hasil.produk.length} unit terbaru terdeteksi — hapus yang tidak perlu lalu simpan`)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Gagal membaca folder")
+    } finally {
+      setMemproses(false)
+      setZipPct(0)
+    }
+  }
+
+  const prosesBanyakFile = async (files: FileList | null) => {
+    if (!files || files.length === 0) return
+    setMemproses(true)
+    setZipPct(10)
+    try {
+      const hasil = await prosesBanyakFileLokal(files, setZipPct)
+      setKandidat(hasil.produk as unknown as Kandidat[])
+      setDiabaikan(hasil.diabaikan)
+      setMetode(null)
+      setKonfirmasi(true)
+      toast.success(`${hasil.produk.length} unit terbaru terdeteksi — hapus yang lama lalu simpan`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal memproses file")
     } finally {
       setMemproses(false)
       setZipPct(0)
@@ -272,6 +291,17 @@ export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
 
   return (
     <>
+      <input
+        ref={multiFileRef}
+        type="file"
+        multiple
+        accept=".txt,.jpg,.jpeg,.png,.webp"
+        className="hidden"
+        onChange={(e) => {
+          prosesBanyakFile(e.target.files)
+          e.target.value = ""
+        }}
+      />
       {/* TOMBOL UTAMA — pojok kanan atas area daftar barang */}
       <button
         type="button"
@@ -294,9 +324,9 @@ export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
             />
             <Pilihan
               icon={MessagesSquare}
-              judul="Impor Ekspor Chat WhatsApp (.zip)"
+              judul="Impor Isi Folder Ekstrak WA (.txt + Foto)"
               desc="Unggah hasil ekspor chat WA dengan media — foto otomatis terpasang, chat admin dipisah dari chat pembeli."
-              onClick={() => buka('zip')}
+              onClick={() => multiFileRef.current?.click()}
             />
             <Pilihan
               icon={FileText}
