@@ -1,3 +1,4 @@
+import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate'
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -38,6 +39,77 @@ type Kandidat = {
 
 type Metode = 'pilih' | 'manual' | 'zip' | 'teks' | null
 
+
+async function racikZipTerbaruMaxVercel(file: File, onPct: (p: number) => void): Promise<File> {
+  onPct(12)
+  await new Promise((r) => setTimeout(r, 0))
+  const buf = new Uint8Array(await file.arrayBuffer())
+  onPct(28)
+  await new Promise((r) => setTimeout(r, 0))
+  const entri = unzipSync(buf, {
+    filter: (f) => /\.(txt|jpe?g|png|webp)$/i.test(f.name) && f.originalSize < 12 * 1024 * 1024,
+  })
+  const txtNama = Object.keys(entri)
+    .filter((n) => n.toLowerCase().endsWith(".txt"))
+    .sort((a, b) => entri[b].length - entri[a].length)[0]
+  if (!txtNama) throw new Error("Di dalam zip tidak ada file chat .txt")
+
+  const semuaBaris = strFromU8(entri[txtNama]).split(/\r?\n/)
+  const petaFoto = new Map<string, string>()
+  for (const k of Object.keys(entri)) {
+    if (/\.(jpe?g|png|webp)$/i.test(k)) {
+      const base = k.split("/").pop()!.toLowerCase()
+      petaFoto.set(base, k)
+    }
+  }
+
+  onPct(45)
+  const MAX_BYTES = 3_750_000
+  let totalBytes = 0
+  const barisTerpilih: string[] = []
+  const paketZip: Record<string, Uint8Array> = {}
+
+  for (let i = semuaBaris.length - 1; i >= 0; i--) {
+    const baris = semuaBaris[i]
+    const barisBytes = baris.length + 2
+    let fotoKey: string | null = null
+    let fotoData: Uint8Array | null = null
+
+    const mFoto = baris.match(/([\w\-]+\.(?:jpe?g|png|webp))/i)
+    if (mFoto) {
+      const asli = petaFoto.get(mFoto[1].toLowerCase())
+      if (asli && entri[asli]) {
+        fotoKey = asli.split("/").pop()!
+        if (!paketZip[fotoKey]) {
+          fotoData = entri[asli]
+        }
+      }
+    }
+
+    const tambahan = barisBytes + (fotoData ? fotoData.length : 0)
+    if (totalBytes + tambahan > MAX_BYTES && barisTerpilih.length > 0) {
+      break
+    }
+    barisTerpilih.push(baris)
+    totalBytes += barisBytes
+    if (fotoKey && fotoData) {
+      paketZip[fotoKey] = fotoData
+      totalBytes += fotoData.length
+    }
+    if (i % 400 === 0) {
+      onPct(Math.min(82, 45 + Math.floor(((semuaBaris.length - i) / semuaBaris.length) * 37)))
+      await new Promise((r) => setTimeout(r, 0))
+    }
+  }
+
+  barisTerpilih.reverse()
+  paketZip[txtNama.split("/").pop() || "_chat.txt"] = strToU8(barisTerpilih.join("\n"))
+  onPct(88)
+  await new Promise((r) => setTimeout(r, 0))
+  const hasilZip = zipSync(paketZip, { level: 1 })
+  return new File([hasilZip], file.name, { type: "application/zip" })
+}
+
 export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
   const kategoriStore = useApp((s) => s.categories)
   const kategoriDb = kategoriStore.length
@@ -66,8 +138,11 @@ export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
     try {
       let hasil: { produk: Kandidat[]; diabaikan: string[] }
       if (file) {
+        const fileKirim = file.name.toLowerCase().endsWith(".zip")
+          ? await racikZipTerbaruMaxVercel(file, setZipPct)
+          : file
         const fd = new FormData()
-        fd.append('file', file)
+        fd.append('file', fileKirim)
         hasil = await api<{ produk: Kandidat[]; diabaikan: string[] }>('/api/products/import', { method: 'POST', form: fd })
       } else {
         hasil = await api<{ produk: Kandidat[]; diabaikan: string[] }>('/api/products/import', {
