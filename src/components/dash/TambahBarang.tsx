@@ -50,6 +50,7 @@ export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
   const [konfirmasi, setKonfirmasi] = useState(false)
   const [memproses, setMemproses] = useState(false)
   const [menyimpan, setMenyimpan] = useState(false)
+  const [zipPct, setZipPct] = useState ({zipPct > 0 ? `${zipPct}%` : \"10%\"})<number>(0) /* PATCHED_ZIP_PCT */
 
   const buka = (m: Exclude<Metode, null>) => setMetode(m)
   const tutup = () => setMetode(null)
