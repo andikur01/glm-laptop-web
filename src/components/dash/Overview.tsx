@@ -43,7 +43,6 @@ function OwnerOverview() {
   }, [])
 
   // realtime updates through the gateway
-      // @ts-ignore
   useEffect(() => {
     let socket: Socket | null = null
     try {

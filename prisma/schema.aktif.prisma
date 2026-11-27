@@ -1,0 +1,233 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String        @id @default(cuid())
+  email         String        @unique
+  name          String
+  username      String?
+  passwordHash  String?
+  passwordPlain String? // tampil untuk pemilik di Kelola Akun (toko demo, bukan produksi)
+  role          String        @default("STAFF") // OWNER | STAFF | CUSTOMER
+  provider      String        @default("credentials") // credentials | google
+  image         String? // foto profil Google (kalau login OAuth asli)
+  emailVerified Boolean       @default(false)
+  pinEnc        String? // encrypted account PIN (needed to log in from a new device)
+  homeDeviceId  String? // perangkat yang membuat/memiliki akun pelanggan — beda perangkat tidak bisa masuk akun orang
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  sessions      Session[]
+  logs          ActivityLog[]
+  purchases     Purchase[]
+
+  // username hanya unik PER PERANGKAT untuk pelanggan: nama sama di HP dan
+  // laptop = dua akun terpisah (keranjang & riwayat sendiri-sendiri)
+  @@unique([username, homeDeviceId])
+  remembered Remembered[]
+}
+
+model Purchase {
+  id             String   @id @default(cuid())
+  userId         String? // akun pelanggan terhubung — boleh kosong (pembeli langsung WA)
+  user           User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  buyerName      String? // nama pembeli manual (kebanyakan transaksi lewat WA tanpa akun)
+  productCode    String // GLM-001 (kode model, bukan unit)
+  unitId         String? // unit fisik yang terjual (1 unit = 1 ID unik di backend)
+  unitCode       String? // ID UNIT — baru ditampilkan di Struk Pembelian (bukti sah keaslian)
+  specText       String? // snapshot spesifikasi saat dijual (tampil di struk walau produk dihapus)
+  productName    String
+  productImage   String
+  brand          String
+  price          Int // HARGA LAKU yang benar-benar dibayar (boleh beda dari harga katalog)
+  qty            Int      @default(1)
+  warrantyMonths Int      @default(12)
+  deviceIp       String? // IP perangkat pembeli saat dicatat
+  deviceId       String? // sidik jari perangkat pembeli (stabil walau jaringan berubah)
+  proofImage     String? // bukti transaksi (data URL foto nota, gaya scanner)
+  recordedBy     String? // nama admin/karyawan yang mencatat
+  purchasedAt    DateTime
+  note           String?
+  createdAt      DateTime @default(now())
+}
+
+model Unit {
+  id            String    @id @default(cuid())
+  productId     String
+  product       Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  unitCode      String    @unique // GLM-004-U01 — ID unik per unit fisik, hanya tampil di struk
+  status        String    @default("tersedia") // tersedia | terjual
+  soldAt        DateTime?
+  soldPrice     Int?
+  buyerName     String?
+  buyerUserId   String?
+  buyerDeviceIp String?
+  buyerDeviceId String?
+  adminName     String?
+  createdAt     DateTime  @default(now())
+}
+
+model Session {
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceId      String
+  deviceLabel   String
+  trusted       Boolean   @default(false)
+  impersonatedBy String? // ownerId when the owner is viewing as this user
+  lastPath      String?
+  lastSeenAt    DateTime  @default(now())
+  createdAt     DateTime  @default(now())
+  revoked       Boolean   @default(false)
+}
+
+model Device {
+  id          String   @id // opaque uuid stored in cookie
+  label       String
+  visits      Int      @default(1)
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+}
+
+model Visit {
+  id       String   @id @default(cuid())
+  deviceId String
+  path     String
+  at       DateTime @default(now())
+}
+
+model WaOrder {
+  id        String   @id @default(cuid())
+  userId    String? // pembeli kalau ternyata akun pelanggan
+  buyerName String? // nama yang diketik di pesanan WA (kalau tidak login)
+  deviceIp  String?
+  text      String // teks pesanan yang dikirim ke WA
+  itemsJson String   @default("[]") // ringkasan item pesanan (id, kode, nama, qty, harga)
+  status    String   @default("baru") // baru | dicatat
+  createdAt DateTime @default(now())
+}
+
+model ActivityLog {
+  id     String   @id @default(cuid())
+  userId String?
+  user   User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  actor  String
+  action String
+  detail String
+  path   String?
+  at     DateTime @default(now())
+}
+
+model Product {
+  id        String   @id @default(cuid())
+  code      String   @unique // GLM-001
+  name      String
+  brand     String
+  category  String   @default("gaming") // gaming | kantor | desain | ultrabook
+  cpu       String
+  ram       String
+  storage   String
+  gpu       String
+  screen    String
+  os        String?
+  desc      String
+  price     Int
+  oldPrice  Int?
+  minus     String   @default("") // kondisi/minus unit (catatan cacat kecil)
+  stock     Int      @default(0)
+  views     Int      @default(0) // jumlah dilihat di katalog/quickview
+  rating    Int? // 1-5, filled by the store owner from real data, hidden when null
+  image     String
+  featured  Boolean  @default(false)
+  active    Boolean  @default(true)
+  reservedBy    String? // username pembeli yang menahan unit ini (pesanan WA terkirim)
+  reservedDevice String? // pseudo-IP perangkat pembeli saat menahan unit
+  fbStatus      String   @default("belum") // belum | sudah — status post Facebook Marketplace
+  fbPostedAt    String? // "YYYY-MM-DD HH:MM:SS" WIB tayang di FB
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  units     Unit[] // stok fisik: 1 baris = 1 unit laptop dengan ID sendiri
+}
+
+model Testimonial {
+  id        String   @id @default(cuid())
+  name      String
+  city      String
+  rating    Int      @default(5)
+  text      String
+  kind      String   @default("review") // review = ulasan bintang pelanggan | chat = pesan resmi tim toko
+  shown     Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model BoardItem {
+  id        String   @id @default(cuid())
+  bentuk    String   @default("kotak") // kotak | polaroid | segitiga | bintang | lingkaran
+  tipe      String   @default("teks") // teks | foto
+  text      String   @default("")
+  imageUrl  String   @default("")
+  caption   String   @default("")
+  x         Float    @default(30) // persen dari lebar papan
+  y         Int      @default(60) // piksel dari atas papan
+  w         Int      @default(220)
+  h         Int      @default(170)
+  rotate    Float    @default(0)
+  createdBy String   @default("")
+  views     Int      @default(0) // jumlah dilihat di mading
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Category {
+  key       String   @id // gaming | kantor | ...
+  label     String   // Gaming | Kerja / Office | ...
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Remembered {
+  id       String   @id @default(cuid())
+  deviceId String
+  userId   String
+  at       DateTime @default(now())
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, userId])
+}
+
+model Setting {
+  key   String @id
+  value String
+}
+
+model EmailOutbox {
+  id     String   @id @default(cuid())
+  to     String
+  subjek String
+  body   String
+  kode   String?
+  status String   @default("demo") // demo | sent | failed
+  error  String? // pesan kesalahan SMTP saat status gagal
+  at     DateTime @default(now())
+}
+
+model Code {
+  id        String   @id @default(cuid())
+  email     String
+  codeHash  String
+  purpose   String // verify_email | change_email
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model Newsletter {
+  id String   @id @default(cuid())
+  email String @unique
+  at DateTime @default(now())
+}

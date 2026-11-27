@@ -1,5 +1,3 @@
-import { parseStok } from '@/lib/parseStok'
-import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate'
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -36,138 +34,57 @@ type Kandidat = {
   minus: string
   image: string
   stock?: number
+  desc?: string
+  sumber?: string
 }
 
 type Metode = 'pilih' | 'manual' | 'zip' | 'teks' | null
 
+type Progres = { pct: number; tahap: string; detil?: string }
 
-async function racikZipTerbaruMaxVercel(file: File, onPct: (p: number) => void): Promise<File> {
-  onPct(12)
-  await new Promise((r) => setTimeout(r, 0))
-  const buf = new Uint8Array(await file.arrayBuffer())
-  onPct(28)
-  await new Promise((r) => setTimeout(r, 0))
-  const entri = unzipSync(buf, {
-    filter: (f) => /\.(txt|jpe?g|png|webp)$/i.test(f.name) && f.originalSize < 12 * 1024 * 1024,
-  })
-  const txtNama = Object.keys(entri)
-    .filter((n) => n.toLowerCase().endsWith(".txt"))
-    .sort((a, b) => entri[b].length - entri[a].length)[0]
-  if (!txtNama) throw new Error("Di dalam zip tidak ada file chat .txt")
-
-  const semuaBaris = strFromU8(entri[txtNama]).split(/\r?\n/)
-  const petaFoto = new Map<string, string>()
-  for (const k of Object.keys(entri)) {
-    if (/\.(jpe?g|png|webp)$/i.test(k)) {
-      const base = k.split("/").pop()!.toLowerCase()
-      petaFoto.set(base, k)
+/** Unggah FormData dengan progres kirim (XHR — fetch tidak punya upload.onprogress). */
+const apiUploadDenganProgres = <T,>(path: string, fd: FormData, onPct: (p: number) => void) =>
+  new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', path)
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onPct(e.loaded / e.total)
     }
-  }
-
-  onPct(45)
-  const MAX_BYTES = 3_750_000
-  let totalBytes = 0
-  const barisTerpilih: string[] = []
-  const paketZip: Record<string, Uint8Array> = {}
-
-  for (let i = semuaBaris.length - 1; i >= 0; i--) {
-    const baris = semuaBaris[i]
-    const barisBytes = baris.length + 2
-    let fotoKey: string | null = null
-    let fotoData: Uint8Array | null = null
-
-    const mFoto = baris.match(/([\w\-]+\.(?:jpe?g|png|webp))/i)
-    if (mFoto) {
-      const asli = petaFoto.get(mFoto[1].toLowerCase())
-      if (asli && entri[asli]) {
-        fotoKey = asli.split("/").pop()!
-        if (!paketZip[fotoKey]) {
-          fotoData = entri[asli]
+    xhr.onload = () => {
+      let data: { error?: string } = {}
+      try {
+        data = JSON.parse(xhr.responseText || '{}')
+      } catch {}
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data as T)
+      else {
+        if (xhr.status === 401) {
+          // sama seperti api(): sesi mati → keluar dengan pesan jelas
+          import('@/lib/store')
+            .then(({ useApp }) => {
+              useApp.getState().setUser(null)
+              sessionStorage.setItem('glm_sesi_habis', '1')
+              window.location.hash = '#/masuk'
+            })
+            .catch(() => {})
+          reject(Object.assign(new Error('Sesi habis — silakan masuk lagi.'), { status: 401 }))
+          return
         }
+        reject(Object.assign(new Error(data.error || 'Gagal mengunggah'), { status: xhr.status }))
       }
     }
+    xhr.onerror = () => reject(new Error('Koneksi terputus saat mengunggah'))
+    xhr.send(fd)
+  })
 
-    const tambahan = barisBytes + (fotoData ? fotoData.length : 0)
-    if (totalBytes + tambahan > MAX_BYTES && barisTerpilih.length > 0) {
-      break
-    }
-    barisTerpilih.push(baris)
-    totalBytes += barisBytes
-    if (fotoKey && fotoData) {
-      paketZip[fotoKey] = fotoData
-      totalBytes += fotoData.length
-    }
-    if (i % 400 === 0) {
-      onPct(Math.min(82, 45 + Math.floor(((semuaBaris.length - i) / semuaBaris.length) * 37)))
-      await new Promise((r) => setTimeout(r, 0))
-    }
+const gabungPotongan = (arr: Uint8Array[]) => {
+  const total = arr.reduce((s, a) => s + a.length, 0)
+  const out = new Uint8Array(total)
+  let o = 0
+  for (const a of arr) {
+    out.set(a, o)
+    o += a.length
   }
-
-  barisTerpilih.reverse()
-  paketZip[txtNama.split("/").pop() || "_chat.txt"] = strToU8(barisTerpilih.join("\n"))
-  onPct(88)
-  await new Promise((r) => setTimeout(r, 0))
-  const hasilZip = zipSync(paketZip, { level: 1 })
-  return new File([hasilZip], file.name, { type: "application/zip" })
-}
-
-async function kompresFileFoto(file: File): Promise<string> {
-  try {
-    const url = URL.createObjectURL(file)
-    const img = await new Promise<HTMLImageElement>((res, rej) => {
-      const el = new Image()
-      el.onload = () => res(el)
-      el.onerror = rej
-      el.src = url
-    })
-    URL.revokeObjectURL(url)
-    const maxW = 540
-    const scale = img.width > maxW ? maxW / img.width : 1
-    const canvas = document.createElement("canvas")
-    canvas.width = Math.max(1, Math.round(img.width * scale))
-    canvas.height = Math.max(1, Math.round(img.height * scale))
-    const ctx = canvas.getContext("2d")
-    if (!ctx) return ""
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
-    return canvas.toDataURL("image/jpeg", 0.65)
-  } catch {
-    return ""
-  }
-}
-
-async function prosesBanyakFileLokal(files: FileList, onPct: (p: number) => void) {
-  onPct(15)
-  const semuaFile = Array.from(files)
-  const txtFiles = semuaFile
-    .filter((f) => f.name.toLowerCase().endsWith(".txt"))
-    .sort((a, b) => b.size - a.size)
-  if (!txtFiles.length) throw new Error("Tidak ada file chat .txt yang terpilih — tekan Ctrl+A di dalam folder hasil ekstrak WA")
-
-  const teksPenuh = await txtFiles[0].text()
-  const baris = teksPenuh.split(/\r?\n/)
-  const teksTerbaru = baris.slice(-1500).join("\n")
-
-  const fotoDibutuhkan = new Set<string>()
-  for (const m of teksTerbaru.matchAll(/([\w\-]+\.(?:jpe?g|png|webp))/gi)) {
-    fotoDibutuhkan.add(m[1].toLowerCase())
-  }
-
-  onPct(40)
-  const fileFotoTerpilih = semuaFile.filter((f) => fotoDibutuhkan.has(f.name.toLowerCase()))
-  const fotoMap = new Map<string, string>()
-
-  for (let i = 0; i < fileFotoTerpilih.length; i++) {
-    const f = fileFotoTerpilih[i]
-    const dataUrl = await kompresFileFoto(f)
-    if (dataUrl) fotoMap.set(f.name.toLowerCase(), dataUrl)
-    if (i % 4 === 0) {
-      onPct(Math.min(92, 40 + Math.floor(((i + 1) / Math.max(1, fileFotoTerpilih.length)) * 52)))
-      await new Promise((r) => setTimeout(r, 0))
-    }
-  }
-
-  onPct(96)
-  return parseStok(teksTerbaru, fotoMap)
+  return out
 }
 
 export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
@@ -177,71 +94,144 @@ export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
     : Object.entries(CATEGORY_LABELS).map(([key, label]) => ({ key, label }))
   const user = useApp((s) => s.user)
   const [metode, setMetode] = useState<Metode>(null)
-  const [zipPct, setZipPct] = useState<number>(0)
-  const multiFileRef = useRef<HTMLInputElement | null>(null)
   const [kandidat, setKandidat] = useState<Kandidat[]>([])
   const [diabaikan, setDiabaikan] = useState<string[]>([])
   const [konfirmasi, setKonfirmasi] = useState(false)
   const [memproses, setMemproses] = useState(false)
   const [menyimpan, setMenyimpan] = useState(false)
+  const [progres, setProgres] = useState<Progres | null>(null)
 
   const buka = (m: Exclude<Metode, null>) => setMetode(m)
   const tutup = () => setMetode(null)
 
   if (!user || (user.role !== 'OWNER' && user.role !== 'STAFF')) return null
 
-  const prosesFolder = async (files: FileList | null) => {
-    if (!files || files.length === 0) return
-    setMemproses(true)
-    setZipPct(10)
-    try {
-      const hasil = await prosesBanyakFileLokal(files, setZipPct)
-      setKandidat(hasil.produk as unknown as Kandidat[])
-      setDiabaikan(hasil.diabaikan)
-      setMetode(null)
-      setKonfirmasi(true)
-      toast.success(`${hasil.produk.length} unit terbaru terdeteksi — hapus yang tidak perlu lalu simpan`)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Gagal membaca folder")
-    } finally {
-      setMemproses(false)
-      setZipPct(0)
-    }
-  }
-
-  const prosesBanyakFile = async (files: FileList | null) => {
-    if (!files || files.length === 0) return
-    setMemproses(true)
-    setZipPct(10)
-    try {
-      const hasil = await prosesBanyakFileLokal(files, setZipPct)
-      setKandidat(hasil.produk as unknown as Kandidat[])
-      setDiabaikan(hasil.diabaikan)
-      setMetode(null)
-      setKonfirmasi(true)
-      toast.success(`${hasil.produk.length} unit terbaru terdeteksi — hapus yang lama lalu simpan`)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Gagal memproses file")
-    } finally {
-      setMemproses(false)
-      setZipPct(0)
-    }
-  }
-
   const prosesFile = async (file: File | null, teksTempel: string) => {
     setMemproses(true)
-    setZipPct(8)
-    const timer = setInterval(() => {
-      setZipPct((p) => (p < 92 ? p + Math.max(1, Math.floor((95 - p) / 6)) : p))
-    }, 450)
     try {
       let hasil: { produk: Kandidat[]; diabaikan: string[] }
-      if (file) {
-        const fileKirim = file.name.toLowerCase().endsWith(".zip")
-          ? await racikZipTerbaruMaxVercel(file, setZipPct)
-          : file
+      if (file && file.name.toLowerCase().endsWith('.zip')) {
+        // ZIP dibongkar DI BROWSER dengan PROGRES REALTIME, TANPA MENUMPUK RAM:
+        //   - file zip dibaca dari disk per potongan 8 MB (bukan seluruhnya —
+        //     zip 200-500 MB tidak membuat tab kehabisan memori & mati diam)
+        //   - foto dikirim per batch kecil (≤8 foto/≤5 MB) SELAMA pembongkaran:
+        //     tidak pernah diakumulasi di RAM; video/audio/dokumen dilewati
+        //     tanpa dibongkar (fflate melewati isinya)
+        //   - batch gagal diulang otomatis 3×; foto terkirim tersimpan server
+        //   - 95-100% teks chat dikirim + server menyusun kandidat
+        const BATAS = 1024 * 1024 * 1024 // 1 GB
+        if (file.size > BATAS) throw new Error('ZIP melebihi 1 GB — pisahkan beberapa zip atau kompres ulang (kualitas foto/video turunkan).')
+        setProgres({ pct: 1, tahap: 'Membaca & membongkar ZIP…', detil: '0%' })
+        const { strFromU8, Unzip, UnzipInflate, UnzipPassThrough } = await import('fflate')
+        const MEDIA = /\.(jpe?g|png|webp)$/i
+        const idImpor = crypto.randomUUID().replace(/-/g, '')
+        let totalEntri = 0
+        let videoDilewati = 0
+        let lainDilewati = 0
+        let fotoDiambil = 0
+        const teksFile: Record<string, Uint8Array> = {}
+        // antrian foto kecil — tiap batas potongan 8 MB langsung dikirim sebagai
+        // batch ke /import/chunk (foto TIDAK ditumpuk di memori)
+        const antri: { nama: string; data: Uint8Array }[] = []
+        let byteAntri = 0
+        const unggahBatch = async (pot: { nama: string; data: Uint8Array }[], label: string) => {
+          if (!pot.length) return
+          const fd = new FormData()
+          for (const f of pot)
+            fd.append(
+              'fotos',
+              new File([f.data.buffer as ArrayBuffer], f.nama, { type: f.nama.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg' }),
+            )
+          let jadi = false
+          for (let coba = 0; coba < 3 && !jadi; coba++) {
+            try {
+              await apiUploadDenganProgres<{ ok: boolean }>(`/api/products/import/chunk?id=${idImpor}`, fd, () => {})
+              jadi = true
+            } catch (e) {
+              if ((e as { status?: number }).status === 401) throw e
+              if (coba === 2)
+                throw new Error(
+                  `Koneksi terputus saat mengunggah foto (${label}) — cek internet lalu coba lagi. Foto yang sudah terkirim tersimpan, tidak diulang dari nol`,
+                )
+              await new Promise((r) => setTimeout(r, 1200 * (coba + 1)))
+            }
+          }
+        }
+        const uz = new Unzip()
+        uz.register(UnzipPassThrough) // file tersimpan tanpa kompresi
+        uz.register(UnzipInflate) // file deflate
+        uz.onfile = (f) => {
+          totalEntri++
+          const dasar = f.name.split('/').pop() || ''
+          const foto = !!dasar && MEDIA.test(dasar)
+          const ekstrak =
+            !!dasar && !dasar.startsWith('.') && (foto || /\.txt$/i.test(dasar)) && (f.originalSize ?? 0) < 20 * 1024 * 1024
+          if (!ekstrak) {
+            if (/\.(mp4|mov|avi|mkv|3gp|webm)$/i.test(dasar)) videoDilewati++
+            else lainDilewati++
+            return // tidak di-start → isinya dilewati tanpa memakai RAM
+          }
+          const potongan: Uint8Array[] = []
+          f.ondata = (err, data, final) => {
+            if (err || !data) return
+            potongan.push(data)
+            if (final) {
+              const keluar = gabungPotongan(potongan)
+              potongan.length = 0
+              if (foto) {
+                // thumbnail sampah <2KB dibuang; masuk antrian upload —
+                // bukan disimpan lama di memori (penyebab tab mati di 80%)
+                if (keluar.length >= 2048 && fotoDiambil < 300) {
+                  fotoDiambil++
+                  antri.push({ nama: dasar, data: keluar })
+                  byteAntri += keluar.length
+                }
+              } else {
+                teksFile[f.name] = keluar
+              }
+            }
+          }
+          f.start()
+        }
+        const CH = 8 * 1024 * 1024
+        for (let o = 0; o < file.size; o += CH) {
+          const habis = o + CH >= file.size
+          const pot = new Uint8Array(await file.slice(o, habis ? file.size : o + CH).arrayBuffer())
+          uz.push(pot, habis)
+          if (antri.length >= 8 || byteAntri >= 5 * 1024 * 1024 || habis) {
+            const diproses = fotoDiambil - (habis ? 0 : antri.length)
+            setProgres({
+              pct: 15 + Math.round((o / Math.max(1, file.size)) * 57),
+              tahap: `Membongkar & mengunggah… ${diproses} foto terkirim`,
+              detil: `${totalEntri} file ditemukan · ${videoDilewati} video & ${lainDilewati} file lain dilewati`,
+            })
+            await unggahBatch(antri.splice(0), 'saat membongkar zip')
+            byteAntri = 0
+          }
+          if (!habis) await new Promise((r) => setTimeout(r, 0))
+        }
+        const txtNama = Object.keys(teksFile)
+          .filter((n) => n.toLowerCase().endsWith('.txt'))
+          .sort((a, b) => teksFile[b].length - teksFile[a].length)[0]
+        if (!txtNama) throw new Error('Di dalam zip tidak ada file chat .txt — pastikan ekspor WA "dengan media"')
+        setProgres({ pct: 78, tahap: `Teks chat siap — ${fotoDiambil} foto sudah terunggah`, detil: 'menyusun kandidat…' })
+        await new Promise((r) => setTimeout(r, 120))
+        setProgres({ pct: 95, tahap: 'Server menyusun kandidat produk…' })
+        hasil = await api<{ produk: Kandidat[]; diabaikan: string[] }>('/api/products/import/finish', {
+          method: 'POST',
+          json: { id: idImpor, text: strFromU8(teksFile[txtNama]) },
+        })
+        setProgres({ pct: 99, tahap: 'Server menyusun kandidat produk…' })
+        await new Promise((r) => setTimeout(r, 150))
+        setProgres({ pct: 100, tahap: 'Selesai!' })
+        await new Promise((r) => setTimeout(r, 350))
+        setProgres(null)
+        if (videoDilewati > 0 || lainDilewati > 0) {
+          toast.info(`${videoDilewati} video & ${lainDilewati} file lain di dalam zip dilewati — hanya teks & foto yang diimpor`)
+        }
+      } else if (file) {
         const fd = new FormData()
-        fd.append('file', fileKirim)
+        fd.append('file', file)
         hasil = await api<{ produk: Kandidat[]; diabaikan: string[] }>('/api/products/import', { method: 'POST', form: fd })
       } else {
         hasil = await api<{ produk: Kandidat[]; diabaikan: string[] }>('/api/products/import', {
@@ -261,9 +251,8 @@ export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal memproses file')
     } finally {
-      clearInterval(timer)
       setMemproses(false)
-      setZipPct(0)
+      setProgres(null)
     }
   }
 
@@ -271,13 +260,8 @@ export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
     if (!kandidat.length) return
     setMenyimpan(true)
     try {
-      let totalMasuk = 0
-      for (let i = 0; i < kandidat.length; i += 5) {
-        const batch = kandidat.slice(i, i + 5)
-        const d = await api<{ jumlah: number }>('/api/products/bulk', { method: 'POST', json: { produk: batch } })
-        totalMasuk += d.jumlah
-      }
-      toast.success(`${totalMasuk} unit masuk katalog!`)
+      const d = await api<{ jumlah: number }>('/api/products/bulk', { method: 'POST', json: { produk: kandidat } })
+      toast.success(`${d.jumlah} unit masuk katalog!`)
       setKonfirmasi(false)
       setKandidat([])
       setDiabaikan([])
@@ -291,17 +275,6 @@ export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
 
   return (
     <>
-      <input
-        ref={multiFileRef}
-        type="file"
-        multiple
-        accept=".txt,.jpg,.jpeg,.png,.webp"
-        className="hidden"
-        onChange={(e) => {
-          prosesBanyakFile(e.target.files)
-          e.target.value = ""
-        }}
-      />
       {/* TOMBOL UTAMA — pojok kanan atas area daftar barang */}
       <button
         type="button"
@@ -324,9 +297,9 @@ export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
             />
             <Pilihan
               icon={MessagesSquare}
-              judul="Impor Isi Folder Ekstrak WA (.txt + Foto)"
+              judul="Impor Ekspor Chat WhatsApp (.zip)"
               desc="Unggah hasil ekspor chat WA dengan media — foto otomatis terpasang, chat admin dipisah dari chat pembeli."
-              onClick={() => multiFileRef.current?.click()}
+              onClick={() => buka('zip')}
             />
             <Pilihan
               icon={FileText}
@@ -351,37 +324,41 @@ export default function TambahBarang({ onSelesai }: { onSelesai: () => void }) {
 
       {/* ===== MODAL IMPOR ZIP WA ===== */}
       {metode === 'zip' && (
-        <Overlay onClose={tutup} className="max-w-lg">
+        <Overlay onClose={progres ? () => {} : tutup} className="max-w-lg">
           <HeaderModal
             judul="Impor Ekspor Chat WhatsApp"
             sub="File .zip hasil ekspor chat (dengan media)"
-            teksInfo={[
-              'Unggah file .zip hasil fitur "Ekspor chat" WhatsApp dengan opsi Sertakan media.',
+            teksInfo={progres ? [] : [
+              'Unggah file .zip hasil fitur "Ekspor chat" WhatsApp dengan opsi Sertakan media — ukuran sampai 1 GB, isi boleh apa saja.',
               'Chat admin dibaca sebagai daftar unit; chat pembeli (pertanyaan/reply) otomatis dipisah ke panel Teks / Chat Diabaikan.',
-              'Foto di dalam zip dipasangkan dengan pesan unit masing-masing.',
-              'Format didukung: .zip dari WhatsApp (berisi file chat .txt + gambar JPG/PNG/WebP).',
+              'Foto dipasangkan ke unitnya lewat NAMA FILE yang serupa atau JAM POST terdekat (≤30 menit) di chat.',
+              'Video & file lain di dalam zip dilewati otomatis — hanya teks & foto yang diimpor.',
             ]}
-            onClose={tutup}
+            onClose={progres ? () => {} : tutup}
           >
-            <ImporFile
-              accept=".zip"
-              label="Pilih file .zip Ekspor Chat WA"
-              memproses={memproses}
-              onFile={(f) => prosesFile(f, '')}
-            />
-            <label className="mt-2 w-full h-11 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 text-sm font-medium inline-flex items-center justify-center gap-2 cursor-pointer transition">
-              <input
-                type="file"
-                className="hidden"
-                multiple
-                {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
-                onChange={(e) => {
-                  prosesFolder(e.target.files)
-                  e.target.value = ""
-                }}
+            {progres ? (
+              <div className="mt-3 rounded-xl border border-[#C9A96E]/30 bg-[#141410]/80 p-4">
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="text-sm font-semibold text-[#E8D5AE]">{progres.tahap}</p>
+                  <p className="font-display text-2xl tabular-nums text-[#C9A96E]">{progres.pct}%</p>
+                </div>
+                {progres.detil && <p className="mt-0.5 truncate text-xs text-[#9C9C9C]">{progres.detil}</p>}
+                <div className="mt-2.5 h-2.5 overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#C9A96E] to-[#E8D5AE] transition-[width] duration-150"
+                    style={{ width: `${progres.pct}%` }}
+                  />
+                </div>
+                <p className="mt-2 text-[11px] text-[#8A8A8A]">Tutup halaman akan menghentikan proses — tunggu sampai 100%.</p>
+              </div>
+            ) : (
+              <ImporFile
+                accept=".zip"
+                label="Pilih file .zip Ekspor Chat WA"
+                memproses={memproses}
+                onFile={(f) => prosesFile(f, '')}
               />
-              <span>Pilih Folder Hasil Ekstrak WA (Anti-Limit)</span>
-            </label>
+            )}
           </HeaderModal>
         </Overlay>
       )}
@@ -539,7 +516,7 @@ function ImporFile({
         className="btn-gold inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-sm disabled:opacity-60"
       >
         <Upload className="h-4 w-4" aria-hidden="true" />
-        {memproses ? 'Memproses... ({zipPct > 0 ? `${zipPct}%` : \"15%\"})' : label}
+        {memproses ? 'Memproses...' : label}
       </button>
       <input
         ref={ref}
@@ -905,6 +882,12 @@ function KonfirmasiDuaKolom({
                       <MiniField label="GPU" value={draft.gpu} onChange={(v) => setDraft({ ...draft, gpu: v })} />
                       <MiniField label="Layar" value={draft.screen} onChange={(v) => setDraft({ ...draft, screen: v })} />
                       <MiniField label="Minus" value={draft.minus} onChange={(v) => setDraft({ ...draft, minus: v })} span />
+                      <MiniField
+                        label="Deskripsi"
+                        value={draft.desc || ''}
+                        onChange={(v) => setDraft({ ...draft, desc: v })}
+                        span
+                      />
                       <div className="flex justify-end gap-2 sm:col-span-2">
                         <button type="button" onClick={() => setEditIdx(null)} className="h-9 px-3 rounded-lg text-xs text-[#9C9C9C] hover:text-[#F5F5F5] cursor-pointer">
                           Batal
@@ -932,6 +915,11 @@ function KonfirmasiDuaKolom({
                         <p className="mt-1 text-[13px] font-semibold text-[#63d492]">{rupiah(k.price)}</p>
                         {k.minus && (
                           <p className="mt-0.5 truncate text-[11px] text-[#f0a37e]">Minus: {k.minus}</p>
+                        )}
+                        {(k.desc || k.sumber) && (
+                          <p className="mt-1 line-clamp-2 text-[11px] italic text-[#7f8a80]" title={k.desc || k.sumber}>
+                            Dari chat: {k.desc || k.sumber}
+                          </p>
                         )}
                       </div>
                       <div className="flex shrink-0 flex-col gap-1.5">

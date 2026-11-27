@@ -232,7 +232,7 @@ export default function Catalog() {
     { key: 'semua', label: 'Semua' },
     ...(kategoriDb.length
       ? kategoriDb
-      : []),
+      : Object.entries(CATEGORY_LABELS).map(([key, label]) => ({ key, label }))),
   ]
   const [ready, setReady] = useState(false)
 

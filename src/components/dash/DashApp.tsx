@@ -148,7 +148,6 @@ export default function DashApp() {
   }, [user])
 
   // live activity toast for owners (catalog changes by staff, logins, etc.)
-      // @ts-ignore
   useEffect(() => {
     if (!user || !isOwner) return
     let socket: Socket | null = null
@@ -159,7 +158,7 @@ export default function DashApp() {
         reconnectionAttempts: 5,
       })
       socket.on('glm:activity', (entry: { id: string; actor: string; action: string; detail: string; at: string }) => {
-        setLiveLog(entry as any)
+        setLiveLog(entry)
       })
     } catch {
       // realtime offline

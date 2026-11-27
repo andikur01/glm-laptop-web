@@ -7,7 +7,7 @@ import { sendMail, pinEmail } from '@/lib/mailer'
 import { ensureDeviceCookie, issueSession, issuePending, tooManyAttempts, recordAttempt, resetAttempts } from '@/lib/session'
 import { logActivity } from '@/lib/activity'
 
-export async function POST(req: NextRequest) {
+async function handleLogin(req: NextRequest) {
   const body = await req.json().catch(() => ({}))
   const id = String(body.id || '').trim().toLowerCase()
   const password = String(body.password || '')
@@ -81,4 +81,18 @@ export async function POST(req: NextRequest) {
     ok: true,
     user: { id: user.id, name: user.name, username: user.username, email: user.email, role: user.role },
   })
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    return await handleLogin(req)
+  } catch (err) {
+    // database down / DATABASE_URL salah → pesan JSON jelas, bukan 500 gelap
+    const pesan = err instanceof Error ? err.message : 'kesalahan tidak diketahui'
+    console.error('[login] gagal:', pesan)
+    return NextResponse.json(
+      { error: `Server login bermasalah (database?): ${pesan.slice(0, 180)} — cek DATABASE_URL di hosting` },
+      { status: 500 },
+    )
+  }
 }

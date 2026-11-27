@@ -25,8 +25,10 @@ export async function POST(req: NextRequest) {
   const kandidat: Record<string, unknown>[] = Array.isArray(body.produk) ? body.produk.slice(0, BATAS) : []
   if (!kandidat.length) return NextResponse.json({ error: 'Tidak ada produk untuk disimpan' }, { status: 400 })
 
-  const terakhir = await db.product.findFirst({ orderBy: { createdAt: 'desc' } })
-  let nomor = terakhir ? parseInt(terakhir.code.replace('GLM-', ''), 10) || 0 : 0
+  // kode otomatis = nomor TERTINGGI dari SEMUA produk (bukan produk terakhir
+  // dibuat — urutan kode bisa loncat sehingga menabrak kode lama)
+  const semua = await db.product.findMany({ select: { code: true } })
+  let nomor = semua.reduce((m, p) => Math.max(m, parseInt(p.code.replace('GLM-', ''), 10) || 0), 0)
 
   const dibuat: Prisma.PrismaPromise<unknown>[] = []
   for (const k of kandidat) {

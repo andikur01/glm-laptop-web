@@ -2,6 +2,14 @@ import { cookies } from 'next/headers'
 import { db } from '@/lib/db'
 import { SESSION_COOKIE, DEVICE_COOKIE, IMP_COOKIE, signToken } from '@/lib/auth'
 
+/** Atribut cookie sesi (permintaan pemilik): SameSite=Lax, Secure hanya saat
+ *  production build (HTTPS hosting). Kalau sesi tak mau tersimpan di konteks
+ *  preview/iframe yang sangat ketat, finish() di AuthApp menampilkan petunjuk
+ *  "buka di tab terpisah" — tidak pernah gagal diam-diam. */
+function opsiCookie(): { sameSite: 'lax'; secure: boolean } {
+  return { sameSite: 'lax', secure: process.env.NODE_ENV === 'production' }
+}
+
 /**
  * Kunci perangkat stabil: cookie tahunan sebagai utama. Kalau cookie hilang
  * (dibersihkan / browser berbeda di laptop yang sama), jatuh ke sidik jari
@@ -27,7 +35,7 @@ export async function ensureDeviceCookie(fallback?: {
   }
   jar.set(DEVICE_COOKIE, id, {
     httpOnly: true,
-    sameSite: 'lax',
+    ...opsiCookie(),
     maxAge: 60 * 60 * 24 * 365,
     path: '/',
   })
@@ -68,7 +76,7 @@ export async function issueSession(opts: {
     const jar = await cookies()
     jar.set(SESSION_COOKIE, token, {
       httpOnly: true,
-      sameSite: 'lax',
+      ...opsiCookie(),
       maxAge: 60 * 60 * 24 * 60,
       path: '/',
     })
@@ -93,7 +101,7 @@ export async function setImpersonation(sessionId: string) {
   const jar = await cookies()
   jar.set(IMP_COOKIE, token, {
     httpOnly: true,
-    sameSite: 'lax',
+    ...opsiCookie(),
     maxAge: 60 * 60 * 8,
     path: '/',
   })

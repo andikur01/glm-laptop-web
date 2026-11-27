@@ -20,9 +20,10 @@ export type KandidatProduk = {
   minus: string
   image: string
   sumber: string
+  desc?: string
 }
 
-type Pesan = { pengirim: string; teks: string }
+type Pesan = { pengirim: string; teks: string; waktu?: number }
 
 const BRANDS: [RegExp, string][] = [
   [/asus/i, 'ASUS'], [/rog\b/i, 'ASUS'], [/tuf\b/i, 'ASUS'], [/vivobook|zenbook/i, 'ASUS'],
@@ -56,13 +57,44 @@ function pecahPesanWA(teks: string): Pesan[] {
     const m = b.match(RE_BARIS_WA)
     if (m) {
       if (aktif) pesan.push(aktif)
-      aktif = { pengirim: m[3].trim(), teks: b.slice(m[0].length).trim() }
+      aktif = { pengirim: m[3].trim(), teks: b.slice(m[0].length).trim(), waktu: waktuDari(m[1], m[2]) }
     } else if (aktif && b.trim()) {
       aktif.teks += ' ' + b.trim()
     }
   }
   if (aktif) pesan.push(aktif)
   return pesan.filter((p) => p.teks && !/dilindungi enkripsi|end-to-end encrypted|changed their|musnid|created group/i.test(p.teks))
+}
+
+/** Waktu pesan (epoch ms) dari tanggal dd/mm/yyyy & jam hh.mm.ss — kunci pasangan foto↔deskripsi. */
+function waktuDari(tgl: string, jam: string): number | undefined {
+  const t = tgl.split(/[/.\-]/).map((x) => parseInt(x, 10))
+  const j = jam.match(/(\d{1,2})[.:](\d{2})(?:[.:](\d{2}))?\s*([ap])?\.?m?\.?/i)
+  if (t.length < 3 || !j) return undefined
+  let hh = parseInt(j[1], 10)
+  const mm = parseInt(j[2], 10)
+  const ss = j[3] ? parseInt(j[3], 10) : 0
+  const ampm = j[4]?.toLowerCase()
+  if (ampm === 'p' && hh < 12) hh += 12
+  if (ampm === 'a' && hh === 12) hh = 0
+  const d = t[0]
+  const mo = t[1]
+  let y = t[2]
+  if (y < 100) y += 2000
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return undefined
+  const dt = new Date(y, mo - 1, d, hh, mm, ss)
+  return isNaN(dt.getTime()) ? undefined : dt.getTime()
+}
+
+/** Deskripsi produk dari pesan admin: teks asli tanpa nama file & harga (maks 400). */
+function bersihDeskripsi(s: string): string {
+  return s
+    .replace(/[\w][\w\-. ]{0,70}?\.(?:jpe?g|png|webp)/gi, '')
+    .replace(/\(file attached\)|<attached[^>]*>/gi, '')
+    .replace(/\brp\s*[\d.,]+(?:\s*(?:juta|jt|ribu|rb|k))?\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, 400)
 }
 
 function pesanWA(kah: string): boolean {
@@ -182,6 +214,42 @@ function kapitalBrand(brand: string): string {
   return peta[brand.toLowerCase()] || brand
 }
 
+/**
+ * Nama produk dari nama file foto — LENGKAP dengan seri:
+ * "lenovo-thinkpad-t450.jpg" → "Lenovo Thinkpad T450" (bukan cuma "Lenovo").
+ * Nama file sampah WA/kamera (IMG-20240101-WA0001 dst) → null.
+ */
+function namaDariFileFoto(namaFile: string): string | null {
+  const dasar = namaFile.replace(/\.[a-z0-9]+$/i, '')
+  const bersih = dasar
+    .replace(/^(whatsapp[-_ ]?image|whatsapp[-_ ]?video|img|image|vid|video|photo|received|snapshot|screenshot|tmp)[\s\-_.]*/gi, '')
+    .replace(/(^|[\s\-_.])wa\d{1,}(\d{2,})?(?=$|[\s\-_.])/gi, '$1')
+    .replace(/(^|[\s\-_.])\d{5,}(?=$|[\s\-_.])/g, '$1')
+    .replace(/[\-_.]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const kata = bersih.split(' ').filter((k) => /[a-z]/i.test(k) && k.length >= 2).slice(0, 8)
+  if (kata.length < 2) return null // minimal merek + seri
+  return kata
+    .join(' ')
+    .replace(/\b([a-z])/gi, (c) => c.toUpperCase())
+    .slice(0, 80)
+}
+
+/** Gabungkan nama unit (dari chat) dengan nama seri (dari file foto) tanpa dobel. */
+function gabungNamaSeri(namaUnit: string, dariFoto: string): string {
+  const a = (namaUnit || '').trim()
+  const b = (dariFoto || '').trim()
+  if (!b) return a.slice(0, 80)
+  if (!a) return b
+  if (b.toLowerCase().includes(a.toLowerCase())) return b.slice(0, 80)
+  if (a.toLowerCase().includes(b.toLowerCase())) return a.slice(0, 80)
+  const ada = new Set(a.toLowerCase().split(/\s+/))
+  const tambah = b.split(/\s+/).filter((k) => !ada.has(k.toLowerCase()))
+  if (!tambah.length || tambah.length > 4) return a.slice(0, 80)
+  return `${a} ${tambah.join(' ')}`.slice(0, 80)
+}
+
 function ekstrakUnit(teks: string): Omit<KandidatProduk, 'image' | 'sumber'> | null {
   const harga = parseHarga(teks)
   if (!harga || harga < 500_000 || harga > 150_000_000) return null
@@ -222,11 +290,7 @@ function ekstrakUnit(teks: string): Omit<KandidatProduk, 'image' | 'sumber'> | n
   const punyaIdentitas = brand || cpu || gpu || /rog|tuf|legion|nitro|predator|victus|katana|thinkpad|macbook|vivobook|ideapad|aspire|xps/i.test(name)
 
   return {
-    name: (() => {
-      const mSeri = brand ? teks.match(new RegExp(`\\b${brand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+([a-z0-9][a-z0-9\\-/]{1,18})`, "i")) : null;
-      const full = (mSeri && name.split(/\s+/).length === 1 && !/^(ram|ssd|hdd|core|ryzen|intel|amd|gen|inch|gb|tb|rp)$/i.test(mSeri[1])) ? `${name} ${mSeri[1]}` : name;
-      return full.slice(0, 80);
-    })(),
+    name: name.slice(0, 80),
     brand: kapitalBrand(brand || name.split(' ')[0]),
     category: tebakKategori(teks, brand, gpu),
     cpu: cpu || '-',
@@ -236,6 +300,7 @@ function ekstrakUnit(teks: string): Omit<KandidatProduk, 'image' | 'sumber'> | n
     screen: screen || '-',
     price: harga,
     minus: minus || '',
+    desc: bersihDeskripsi(teks),
   }
 }
 
@@ -248,20 +313,36 @@ export function parseStok(teksMentah: string, fotoMap?: Map<string, string>): { 
 
   if (pesanWA(teks)) {
     const pesanList = pecahPesanWA(teks)
-    const fotoAntri: string[] = []
+    const fotoAntri: { url: string; nama: string; waktu?: number }[] = []
     const kandidatList: KandidatProduk[] = []
+    const waktuUnit: (number | undefined)[] = []
+
+    // Penjodohan foto → unit SEMUA dilakukan di akhir (bukan rakus saat pesan
+    // dibaca) supaya foto di antara dua pesan unit menempel ke yang TERDEKAT:
+    //   a) foto bernama → unit dengan nama serupa (bukti terkuat)
+    //   b) foto tanpa nama (IMG-WA) → JAM POST terdekat (Δ ≤ 30 menit)
+    //   c) sisa foto tanpa nama/waktu → urutan pesan
+    // Foto bernama yang tidak cocok unit mana pun TIDAK dipaksa — bukan asal tempel.
+    const cocokNama = (a: string, b: string) => {
+      const x = a.toLowerCase().trim()
+      const y = b.toLowerCase().trim()
+      return !!x && !!y && (x.includes(y) || y.includes(x))
+    }
 
     for (const p of pesanList) {
-      // pesan foto murni (hanya nama file + "(file attached)") → antrean foto admin
-      const namaFileFoto = p.teks.match(/([\w\-]+\.(?:jpe?g|png|webp))/i)?.[1]
+      // pesan foto (nama file boleh pakai spasi/titik: "lenovo thinkpad t450.jpg")
+      const namaFileFoto = p.teks.match(/([\w][\w\-. ]{0,70}?\.(?:jpe?g|png|webp))\s*(?:\(file attached\))?/i)?.[1]?.trim()
       const sisaTeks = p.teks
-        .replace(/[\w\-]+\.(?:jpe?g|png|webp)/gi, '')
+        .replace(/[\w][\w\-. ]{0,70}?\.(?:jpe?g|png|webp)/gi, '')
         .replace(/\(file attached\)|<attached[^>]*>/gi, '')
         .replace(/\s/g, '').length
       const adalahFoto = !!namaFileFoto && sisaTeks < 6
       if (adalahFoto && kayakAdmin(p)) {
         const url = fotoMap?.get(namaFileFoto!.toLowerCase())
-        if (url) fotoAntri.push(url)
+        if (url) {
+          // nama file yang rapi (mengandung merek + seri) ikut diantre → menambah nama unit
+          fotoAntri.push({ url, nama: namaDariFileFoto(namaFileFoto!) || '', waktu: p.waktu })
+        }
         continue
       }
 
@@ -272,20 +353,63 @@ export function parseStok(teksMentah: string, fotoMap?: Map<string, string>): { 
 
       const unit = ekstrakUnit(p.teks)
       if (unit && !SINYAL_SOPAN_TANPA_UNIT.test(p.teks.slice(0, 40))) {
+        const kartu: KandidatProduk = { ...unit, image: '', sumber: p.teks, desc: bersihDeskripsi(p.teks) }
+        // foto yang nempel langsung di pesan yang sama → langsung dipasang
         const urlFoto = (namaFileFoto && fotoMap?.get(namaFileFoto.toLowerCase())) || ''
-        kandidatList.push({ ...unit, image: urlFoto, sumber: p.teks })
-        // foto yang menempel di pesan admin dipakai, kalau pesan sebelumnya antre foto → lepas satu
-        if (!urlFoto && fotoAntri.length) {
-          kandidatList[kandidatList.length - 1].image = fotoAntri.shift()!
+        if (urlFoto && namaFileFoto) {
+          kartu.image = urlFoto
+          kartu.name = gabungNamaSeri(kartu.name, namaDariFileFoto(namaFileFoto) || '')
         }
+        kandidatList.push(kartu)
+        waktuUnit.push(p.waktu)
       } else {
         diabaikan.push(`${p.pengirim}: ${p.teks}`)
       }
     }
 
-    // sisa foto admin belum kepakai → berikan berurutan ke unit tanpa foto
-    for (const u of kandidatList) {
-      if (!u.image && fotoAntri.length) u.image = fotoAntri.shift()!
+    // ---- penjodohan akhir: semua unit & foto sudah dikenal ----
+    const dipakaiFoto = new Set<number>()
+    const dipakaiUnit = new Set<number>()
+    // a) foto bernama → unit bernama serupa yang belum punya foto
+    for (let fj = 0; fj < fotoAntri.length; fj++) {
+      const f = fotoAntri[fj]
+      if (!f.nama || dipakaiFoto.has(fj)) continue
+      const ui = kandidatList.findIndex((u, i) => !dipakaiUnit.has(i) && !u.image && cocokNama(f.nama, u.name))
+      if (ui >= 0) {
+        kandidatList[ui].image = f.url
+        kandidatList[ui].name = gabungNamaSeri(kandidatList[ui].name, f.nama)
+        dipakaiFoto.add(fj)
+        dipakaiUnit.add(ui)
+      }
+    }
+    // b) foto tanpa nama → unit dengan JAM POST terdekat (Δ ≤ 30 menit), global terdekat dulu
+    const pasangan: { d: number; fj: number; ui: number }[] = []
+    for (let fj = 0; fj < fotoAntri.length; fj++) {
+      const f = fotoAntri[fj]
+      if (f.nama || dipakaiFoto.has(fj) || !f.waktu) continue
+      for (let ui = 0; ui < kandidatList.length; ui++) {
+        const w = waktuUnit[ui]
+        if (dipakaiUnit.has(ui) || kandidatList[ui].image || !w) continue
+        const d = Math.abs(f.waktu - w)
+        if (d <= 30 * 60_000) pasangan.push({ d, fj, ui })
+      }
+    }
+    pasangan.sort((a, b) => a.d - b.d)
+    for (const ps of pasangan) {
+      if (dipakaiFoto.has(ps.fj) || dipakaiUnit.has(ps.ui)) continue
+      kandidatList[ps.ui].image = fotoAntri[ps.fj].url
+      dipakaiFoto.add(ps.fj)
+      dipakaiUnit.add(ps.ui)
+    }
+    // c) sisa foto tanpa nama/waktu → urutan ke unit yang masih kosong
+    for (let fj = 0; fj < fotoAntri.length; fj++) {
+      if (dipakaiFoto.has(fj) || fotoAntri[fj].nama) continue
+      const ui = kandidatList.findIndex((u, i) => !dipakaiUnit.has(i) && !u.image)
+      if (ui >= 0) {
+        kandidatList[ui].image = fotoAntri[fj].url
+        dipakaiFoto.add(fj)
+        dipakaiUnit.add(ui)
+      }
     }
     hasil.push(...kandidatList)
   } else {
@@ -298,7 +422,8 @@ export function parseStok(teksMentah: string, fotoMap?: Map<string, string>): { 
         continue
       }
       const unit = ekstrakUnit(b)
-      if (unit && !SINYAL_SOPAN_TANPA_UNIT.test(b.slice(0, 40))) hasil.push({ ...unit, image: '', sumber: b })
+      if (unit && !SINYAL_SOPAN_TANPA_UNIT.test(b.slice(0, 40)))
+        hasil.push({ ...unit, image: '', sumber: b, desc: bersihDeskripsi(b) })
       else diabaikan.push(b)
     }
   }

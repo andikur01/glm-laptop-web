@@ -31,12 +31,33 @@ export async function POST(req: NextRequest) {
     if (ct.includes('multipart/form-data')) {
       const form = await req.formData()
       const file = form.get('file')
-      if (file instanceof File) {
+      // alur baru: zip dibongkar di BROWSER — server menerima teks chat + foto saja
+      // (zip 200MB berisi video tidak pernah diunggah: video dibuang di perangkat)
+      const teksForm = String(form.get('text') || '')
+      const fotos = form.getAll('fotos').filter((x): x is File => x instanceof File)
+      if (fotos.length > 0 || (teksForm && !form.get('file'))) {
+        teks = teksForm
+        fotoMap = new Map()
+        const dir = path.join(process.cwd(), 'public', 'uploads')
+        await mkdir(dir, { recursive: true })
+        for (const f of fotos.slice(0, 300)) {
+          const dasar = f.name.toLowerCase()
+          if (!/\.(jpe?g|png|webp)$/.test(dasar)) continue
+          if (f.size < 2048 || f.size > 20 * 1024 * 1024) continue
+          const unik = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${dasar.replace(/[^\w.]/g, '')}`
+          await writeFile(path.join(dir, unik), new Uint8Array(await f.arrayBuffer()))
+          fotoMap.set(dasar, `/uploads/${unik}`)
+          jumlahFoto++
+        }
+      } else if (file instanceof File) {
         const nama = file.name.toLowerCase()
         if (nama.endsWith('.zip')) {
           const buf = new Uint8Array(await file.arrayBuffer())
-          const entri = unzipSync(buf, { filter: (f) => f.originalSize < 12 * 1024 * 1024 })
-          // cari file .txt chat terbesar
+          // fallback zip langsung: hanya txt+foto yang dibongkar — video/audio dilewati
+          const entri = unzipSync(buf, {
+            filter: (f) => /\.(txt|jpe?g|png|webp)$/i.test(f.name) && f.originalSize < 20 * 1024 * 1024,
+          })
+          // cari file .txt chat terbesar (subfolder mana pun)
           const txtNama = Object.keys(entri)
             .filter((n) => n.toLowerCase().endsWith('.txt'))
             .sort((a, b) => entri[b].length - entri[a].length)[0]

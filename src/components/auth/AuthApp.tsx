@@ -93,16 +93,38 @@ export default function AuthApp({ screen: initial }: { screen: 'masuk' | 'daftar
   // Pintu tim SELALU minta email/username + kata sandi — tanpa login satu klik,
   // supaya tidak pernah kebobolan masuk akun terakhir (mis. akun pelanggan) tanpa sengaja.
   const finish = (user: AuthUser) => {
+    sessionStorage.removeItem('glm_sesi_habis')
     setUser({ ...user })
     try {
       window.localStorage.removeItem('glm_last_user')
     } catch {
       /* ignore */
     }
-    toast.success(`Selamat datang, ${user.name.split(' ')[0]}!`)
-    setTimeout(() => {
-      window.location.hash = '#/dasbor'
-    }, 450)
+    // Verifikasi cookie sesi benar-benar diterima browser sebelum masuk dasbor —
+    // di preview/iframe cookie bisa diblokir browser, tanpa ini pengguna
+    // langsung "selamat datang" lalu dibalikin 401 (lingkaran masuk-masuk).
+    api<{ user: AuthUser | null }>('/api/auth/me')
+      .then((me) => {
+        if (me.user) {
+          toast.success(`Selamat datang, ${user.name.split(' ')[0]}!`)
+          setTimeout(() => {
+            window.location.hash = '#/dasbor'
+          }, 450)
+        } else {
+          setUser(null)
+          toast.error(
+            'Login benar, tetapi browser menyimpan sesi gagal (cookie diblokir — biasanya karena situs dibuka di dalam preview/iframe). Buka situs ini di tab terpisah lalu masuk lagi, atau izinkan cookie untuk situs ini.',
+            { duration: 12000 },
+          )
+        }
+      })
+      .catch(() => {
+        // me gagal jaringan: tetap lanjut seperti biasa, jangan menghalangi login
+        toast.success(`Selamat datang, ${user.name.split(' ')[0]}!`)
+        setTimeout(() => {
+          window.location.hash = '#/dasbor'
+        }, 450)
+      })
   }
 
   useEffect(() => {

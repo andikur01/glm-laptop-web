@@ -10,6 +10,22 @@ export async function api<T = unknown>(path: string, options?: RequestInit & { j
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
+    if (res.status === 401) {
+      // endpoint alur login (sandi/PIN salah dsb.) BUKAN sesi mati — biarkan
+      // pemanggilnya menampilkan pesan inline, jangan membalikkan ke halaman masuk
+      const alurMasuk = /^\/api\/auth\/(login|pin|verify|remembered|customer|google|forgot|register|setup)/.test(path)
+      if (!alurMasuk) {
+        // sesi mati di server (mis. database di-reset saat deploy ulang) — jangan
+        // diam-diam "unauthorized": paksa keluar + arahkan ke halaman masuk
+        try {
+          const { useApp } = await import('@/lib/store')
+          useApp.getState().setUser(null)
+          sessionStorage.setItem('glm_sesi_habis', '1')
+          if (!window.location.hash.startsWith('#/masuk')) window.location.hash = '#/masuk'
+        } catch {}
+        throw Object.assign(new Error('Sesi habis — silakan masuk lagi.'), { status: 401, data })
+      }
+    }
     const err = new Error((data as { error?: string }).error || 'Terjadi kesalahan. Coba lagi.')
     throw Object.assign(err, { status: res.status, data })
   }

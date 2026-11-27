@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useApp } from '@/lib/store'
 import { api } from '@/lib/format'
+import { toast } from 'sonner'
 import type { AuthUser, Settings } from '@/lib/types'
 import StoreApp from '@/components/store/StoreApp'
 import AuthApp from '@/components/auth/AuthApp'
@@ -99,6 +100,19 @@ export default function Page() {
       alive = false
     }
      
+  }, [])
+
+  // info sesi habis: api() memaksa keluar saat 401 — tampilkan pesannya sekali di halaman masuk
+  useEffect(() => {
+    const info = () => {
+      if (window.location.hash.startsWith('#/masuk') && sessionStorage.getItem('glm_sesi_habis')) {
+        sessionStorage.removeItem('glm_sesi_habis')
+        toast.info('Sesi Anda berakhir — silakan masuk lagi.')
+      }
+    }
+    info()
+    window.addEventListener('hashchange', info)
+    return () => window.removeEventListener('hashchange', info)
   }, [])
 
   // guard: dasbor needs a session

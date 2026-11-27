@@ -48,7 +48,7 @@ export type AuthShape = {
 
 /** Resolve the current session (supports owner impersonation via IMP_COOKIE).
  *  Sesi terikat ke perangkatnya: cookie yang dipindah ke perangkat lain otomatis mati. */
-export async function getAuth(): Promise<AuthShape | null> {
+async function handleGetAuth(): Promise<AuthShape | null> {
   const jar = await cookies()
   const deviceCookie = jar.get(DEVICE_COOKIE)?.value
   const rawMain = jar.get(SESSION_COOKIE)?.value
@@ -109,6 +109,18 @@ export async function getAuth(): Promise<AuthShape | null> {
       hasPin: !!session.user.pinEnc,
       image: session.user.image,
     },
+  }
+}
+
+/** getAuth untuk semua route: kalau database bermasalah (DATABASE_URL salah /
+ *  postgres belum jalan), catat jelas di log dan perlakukan sesi tak ada —
+ *  bukan crash 500 gelap di tiap endpoint. */
+export async function getAuth(): Promise<AuthShape | null> {
+  try {
+    return await handleGetAuth()
+  } catch (err) {
+    console.error('[getAuth] database bermasalah:', err instanceof Error ? err.message : err)
+    return null
   }
 }
 
