@@ -46,6 +46,10 @@ export default function SettingsPage() {
   const [helpOpen, setHelpOpen] = useState(false)
   const [locating, setLocating] = useState(false)
 
+  // New UI states
+  const [addingSchedule, setAddingSchedule] = useState(false)
+  const [newScheduleTime, setNewScheduleTime] = useState('')
+
   /**
    * TOMBAK IKON MAP di sebelah alamat: minta izin lokasi perangkat (iPhone/Android/
    * laptop apa pun), lalu alamat toko (desa, kecamatan, kota, provinsi, koordinat)
@@ -311,6 +315,92 @@ export default function SettingsPage() {
           />
           Izinkan pendaftaran mandiri (halaman Daftar + Google)
         </label>
+      </Section>
+
+      {/* New Bot Settings Section */}
+      <Section title="Pengaturan Bot" desc="Masukkan cookies akun Facebook dalam format JSON untuk otomisasi.">
+        <textarea
+          value={draft.fb_cookies || ''}
+          onChange={(e) => set('fb_cookies', e.target.value)}
+          rows={4}
+          className={taCls}
+          aria-label="Cookies Akun Facebook (JSON)"
+        />
+      </Section>
+
+      {/* New Automation Settings Section */}
+      <Section title="Pengaturan Otomatis" desc="Persiapan sebelum posting dan jadwal otomatis.">
+        <div className="mb-4">
+          <label className="block">
+            <span className="text-xs text-[#9C9C9C]">Persiapan sebelum posting (menit)</span>
+            <select
+              value={draft.prepare_minutes?.toString() ?? '0'}
+              onChange={(e) => set('prepare_minutes', parseInt(e.target.value, 10) || 0)}
+              className="mt-1.5 w-full h-10 rounded-xl bg-white/[0.04] hairline px-3.5 text-sm outline-none focus:border-[#C9A96E]/50"
+            >
+              <option value="0">0 menit</option>
+              <option value="5">5 menit</option>
+              <option value="10">10 menit</option>
+              <option value="15">15 menit</option>
+              <option value="30">30 menit</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="mb-4">
+          <h3 className="text-sm text-[#F5F5F5] mb-2">Jadwal Otomatis</h3>
+          {draft.schedule && draft.schedule.length > 0 && (
+            <ul className="mb-2 space-y-1">
+              {draft.schedule.map((t: string, idx: number) => (
+                <li key={idx} className="flex items-center gap-2 text-sm text-[#C9C9C9]">
+                  <span>{t}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {addingSchedule ? (
+            <div className="flex items-center gap-2">
+              <input
+                type="time"
+                value={newScheduleTime}
+                onChange={(e) => setNewScheduleTime(e.target.value)}
+                className="h-10 rounded-xl bg-white/[0.04] hairline px-3.5 text-sm outline-none focus:border-[#C9A96E]/50"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (newScheduleTime) {
+                    const updated = draft.schedule ? [...draft.schedule, newScheduleTime] : [newScheduleTime]
+                    set('schedule', updated as any)
+                    setNewScheduleTime('')
+                    setAddingSchedule(false)
+                  }
+                }}
+                className="btn-gold h-10 rounded-xl px-3 text-sm"
+              >
+                Tambahkan
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewScheduleTime('')
+                  setAddingSchedule(false)
+                }}
+                className="h-10 rounded-xl border border-[#C9A96E]/40 px-3 text-sm text-[#C9A96E] hover:bg-[#C9A96E]/10"
+              >
+                Batal
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAddingSchedule(true)}
+              className="btn-gold h-10 rounded-xl px-4 text-sm"
+            >
+              + Tambah Jadwal
+            </button>
+          )}
+        </div>
       </Section>
 
       <Section title="Email Keluar (SMTP)" desc="Wajib diisi agar kode verifikasi pendaftaran dan PIN perangkat baru benar-benar terkirim ke email pelanggan.">
