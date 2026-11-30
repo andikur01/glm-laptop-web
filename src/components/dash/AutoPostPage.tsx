@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import {
   Github, RefreshCw, Save, Send, UploadCloud, Clock, CheckCircle2, XCircle,
-  Plus, X, Facebook, History,
+  Plus, X, Facebook, History, Loader2, Cookie,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/format'
@@ -11,14 +11,16 @@ import { api } from '@/lib/format'
  * - Koneksi GitHub (repo andikur01/bot-auto-fb, branch main, token ghp_...).
  * - "Sinkronkan Stok Sekarang" → seluruh katalog web diunggah ke stok.json (+ foto ke images/).
  * - "Panggil Bot Sekarang" → jadwal_berikutnya = sekarang; BOT LOKAL (pantau jadwal.json tiap 2 menit) langsung posting.
- * - Panel "Jadwal Auto-Post" → baca/tulis jadwal.json (aktif, jam dasar; menit diacak oleh bot lokal).
+ * - Panel "Jadwal Auto-Post, Cookies FB & Anti-Ban" → baca/tulis jadwal.json & cookies.json.
  * - Riwayat post dari riwayat_post.json (toast hijau "Berhasil Post" dikirim DashApp tiap 30 detik).
  */
 
 type Jadwal = {
-  aktif: boolean
-  jam_dasar: string[]
-  jadwal_berikutnya: string
+  enabled: boolean
+  times: string[]
+  prepare_minutes: number
+  next_run: string
+  trigger_id: string
   terakhir_diubah: string
 }
 
@@ -39,11 +41,15 @@ const JUDUL = 'text-sm font-semibold text-[#F5F5F5] flex items-center gap-2'
 const BTN = 'inline-flex items-center gap-2 h-10 px-4 rounded-xl text-sm cursor-pointer disabled:opacity-50 disabled:cursor-wait transition-colors'
 
 const JADWAL_DEFAULT: Jadwal = {
-  aktif: true,
-  jam_dasar: ['05:00', '14:00', '19:30'],
-  jadwal_berikutnya: '-',
+  enabled: true,
+  times: ['05:00', '14:00', '19:30'],
+  prepare_minutes: 10,
+  next_run: '-',
+  trigger_id: '',
   terakhir_diubah: '-',
 }
+
+const PREPARE_OPTIONS = [0, 5, 10, 15, 30]
 
 export default function AutoPostPage() {
   const [repo, setRepo] = useState('andikur01/bot-auto-fb')
@@ -52,9 +58,14 @@ export default function AutoPostPage() {
   const [tokenSet, setTokenSet] = useState(false)
   const [status, setStatus] = useState<{ ok?: boolean; pesan?: string } | null>(null)
   const [jadwal, setJadwal] = useState<Jadwal>(JADWAL_DEFAULT)
+  const [cookies, setCookies] = useState('')
   const [riwayat, setRiwayat] = useState<Riwayat[]>([])
   const [stokJumlah, setStokJumlah] = useState<number | null>(null)
   const [busy, setBusy] = useState('')
+  const [loadingStage, setLoadingStage] = useState('')
+  const [botActive, setBotActive] = useState(false)
+  const [botTimeout, setBotTimeout] = useState(false)
+  const pollRef = useRef<NodeJS.Timeout | null>(null)
 
   const muatSemua = async () => {
     try {
@@ -62,14 +73,33 @@ export default function AutoPostPage() {
       setRepo(cfg.repo || 'andikur01/bot-auto-fb')
       setBranch(cfg.branch || 'main')
       setTokenSet(!!cfg.tokenSet)
-      if (cfg.jadwal) setJadwal({ ...JADWAL_DEFAULT, ...cfg.jadwal })
+      if (cfg.jadwal) {
+        setJadwal({
+          ...JADWAL_DEFAULT,
+          ...cfg.jadwal,
+          enabled: cfg.jadwal.enabled ?? cfg.jadwal.aktif ?? true,
+          times: cfg.jadwal.times ?? cfg.jadwal.jam_dasar ?? JADWAL_DEFAULT.times,
+          prepare_minutes: cfg.jadwal.prepare_minutes ?? 10,
+          next_run: cfg.jadwal.next_run ?? cfg.jadwal.jadwal_berikutnya ?? '-',
+          trigger_id: cfg.jadwal.trigger_id ?? '',
+        })
+      }
       if (cfg.tokenSet) {
-        const [rw, st] = await Promise.all([
+        const [rw, st, ck] = await Promise.all([
           api<{ ok: boolean; data: Riwayat[] | null }>('/api/github?file=riwayat'),
           api<{ ok: boolean; data: { id: string; merek: string }[] | null }>('/api/github?file=stok'),
+          api<{ ok: boolean; data: string | null }>('/api/github?file=cookies'),
         ])
         setRiwayat(Array.isArray(rw.data) ? rw.data : [])
         setStokJumlah(Array.isArray(st.data) ? st.data.length : null)
+        if (ck.data) {
+          try {
+            const parsed = JSON.parse(ck.data)
+            setCookies(JSON.stringify(parsed, null, 2))
+          } catch {
+            setCookies(ck.data)
+          }
+        }
       }
     } catch {
       // token belum ada / offline — panel tetap tampil
@@ -78,6 +108,9 @@ export default function AutoPostPage() {
 
   useEffect(() => {
     muatSemua()
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -111,14 +144,30 @@ export default function AutoPostPage() {
 
   const postSekarang = async () => {
     setBusy('dispatch')
+    setBotActive(false)
+    setBotTimeout(false)
+    setLoadingStage('1/3 Menyimpan jadwal & cookies ke GitHub...')
     try {
-      const r = await api<{ ok: boolean; pesan: string }>('/api/github', { method: 'POST', json: { action: 'picu-bot' } })
-      if (r.ok) toast.success(r.pesan)
-      else toast.error(r.pesan)
+      const r = await api<{ ok: boolean; pesan: string; trigger_id?: string }>('/api/github', { method: 'POST', json: { action: 'picu-bot' } })
+      if (r.ok) {
+        const triggerId = r.trigger_id || Date.now().toString()
+        setLoadingStage('2/3 Menunggu bot HP membaca jadwal & hidup...')
+        const ack = await pollWorkerAck(triggerId)
+        if (ack) {
+          setBotActive(true)
+          toast.success('Bot HP Aktif & Jadwal Tersinkron!')
+        } else {
+          setBotTimeout(true)
+          toast.info('File tersimpan di GitHub. Menunggu siklus cek worker HP.')
+        }
+      } else {
+        toast.error(r.pesan)
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Pemicu gagal')
     }
     setBusy('')
+    setLoadingStage('')
   }
 
   const tarikStok = async () => {
@@ -133,31 +182,104 @@ export default function AutoPostPage() {
     setBusy('')
   }
 
-  const simpanJadwal = async () => {
+  const pollWorkerAck = (triggerId: string): Promise<boolean> => {
+    return new Promise((resolve) => {
+      let attempts = 0
+      const maxAttempts = 13 // 25 detik / 2 detik
+      const interval = setInterval(async () => {
+        attempts++
+        try {
+          const ack = await api<{ ok: boolean; data: { trigger_id?: string } | null }>('/api/github?file=worker_ack')
+          if (ack.data && ack.data.trigger_id === triggerId) {
+            clearInterval(interval)
+            resolve(true)
+          } else if (attempts >= maxAttempts) {
+            clearInterval(interval)
+            resolve(false)
+          }
+        } catch {
+          if (attempts >= maxAttempts) {
+            clearInterval(interval)
+            resolve(false)
+          }
+        }
+      }, 2000)
+      pollRef.current = interval
+    })
+  }
+
+  const simpanJadwalCookies = async () => {
     setBusy('jadwal')
+    setBotActive(false)
+    setBotTimeout(false)
+    setLoadingStage('1/3 Menyimpan jadwal & cookies ke GitHub...')
     try {
+      let cookiesValid = false
+      let cookiesData = ''
+      if (cookies.trim()) {
+        try {
+          JSON.parse(cookies)
+          cookiesValid = true
+          cookiesData = cookies
+        } catch {
+          toast.error('JSON Cookies FB tidak valid. Perbaiki format JSON.')
+          setBusy('')
+          setLoadingStage('')
+          return
+        }
+      }
+
+      const triggerId = Date.now().toString()
       const r = await api<{ ok: boolean; jadwal: Jadwal; pesan: string }>('/api/github', {
         method: 'POST',
-        json: { action: 'save-jadwal', aktif: jadwal.aktif, jam_dasar: jadwal.jam_dasar },
+        json: {
+          action: 'save-jadwal',
+          enabled: jadwal.enabled,
+          times: jadwal.times,
+          prepare_minutes: jadwal.prepare_minutes,
+          trigger_id: triggerId,
+          cookies: cookiesValid ? cookiesData : null,
+        },
       })
-      setJadwal({ ...JADWAL_DEFAULT, ...r.jadwal })
-      toast.success(r.pesan || 'Jadwal tersimpan di GitHub.')
+      
+      if (r.jadwal) {
+        setJadwal({
+          ...JADWAL_DEFAULT,
+          ...r.jadwal,
+          enabled: r.jadwal.enabled ?? r.jadwal.aktif ?? jadwal.enabled,
+          times: r.jadwal.times ?? r.jadwal.jam_dasar ?? jadwal.times,
+          prepare_minutes: r.jadwal.prepare_minutes ?? jadwal.prepare_minutes,
+          next_run: r.jadwal.next_run ?? r.jadwal.jadwal_berikutnya ?? jadwal.next_run,
+          trigger_id: r.jadwal.trigger_id ?? triggerId,
+        })
+      }
+
+      setLoadingStage('2/3 Menunggu bot HP membaca jadwal & hidup...')
+      const ack = await pollWorkerAck(triggerId)
+      if (ack) {
+        setBotActive(true)
+        toast.success('Bot HP Aktif & Jadwal Tersinkron!')
+      } else {
+        setBotTimeout(true)
+        toast.info('File tersimpan di GitHub. Menunggu siklus cek worker HP.')
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal menyimpan jadwal')
     }
     setBusy('')
+    setLoadingStage('')
   }
 
   const ubahJam = (idx: number, nilai: string) => {
-    const jam = [...jadwal.jam_dasar]
-    jam[idx] = nilai
-    setJadwal({ ...jadwal, jam_dasar: jam })
+    const times = [...jadwal.times]
+    times[idx] = nilai
+    setJadwal({ ...jadwal, times })
   }
   const hapusJam = (idx: number) => {
-    setJadwal({ ...jadwal, jam_dasar: jadwal.jam_dasar.filter((_, i) => i !== idx) })
+    setJadwal({ ...jadwal, times: jadwal.times.filter((_, i) => i !== idx) })
   }
   const tambahJam = () => {
-    setJadwal({ ...jadwal, jam_dasar: [...jadwal.jam_dasar, '20:00'] })
+    setJadwal({ ...jadwal, times: [...jadwal.times, '20:00'] })
   }
 
   return (
@@ -255,20 +377,35 @@ export default function AutoPostPage() {
         </div>
       </div>
 
-      {/* ===== 3. JADWAL AUTO-POST & ANTI-BAN ===== */}
+      {/* ===== 3. JADWAL AUTO-POST, COOKIES FB & ANTI-BAN ===== */}
       <div className={KARTU}>
         <h3 className={JUDUL}>
-          <Clock className="w-4 h-4 text-[#C9A96E]" aria-hidden="true" /> Jadwal Auto-Post &amp; Anti-Ban
+          <Clock className="w-4 h-4 text-[#C9A96E]" aria-hidden="true" /> Jadwal Auto-Post, Cookies FB &amp; Anti-Ban
         </h3>
-        <div className="mt-3 hairline rounded-xl bg-[#C9A96E]/8 border border-[#C9A96E]/25 px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-1.5">
+        
+        {/* Status Banner */}
+        {botActive && (
+          <div className="mt-3 hairline rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-4 py-3 flex items-center gap-2">
+            <CheckCircle2 className="w-5 h-5 text-emerald-300" aria-hidden="true" />
+            <p className="text-sm font-semibold text-emerald-300">Bot HP Aktif &amp; Jadwal Tersinkron!</p>
+          </div>
+        )}
+        {botTimeout && (
+          <div className="mt-3 hairline rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 flex items-center gap-2">
+            <Clock className="w-5 h-5 text-amber-300" aria-hidden="true" />
+            <p className="text-sm text-amber-300">File sudah tersimpan di GitHub. Menunggu siklus cek worker HP.</p>
+          </div>
+        )}
+
+        <div className="mt-4 hairline rounded-xl bg-[#C9A96E]/8 border border-[#C9A96E]/25 px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-1.5">
           <div>
             <p className="text-[11px] text-[#9C9C9C] uppercase tracking-wider">Post berikutnya</p>
-            <p className="text-lg font-semibold text-[#C9A96E] tabular-nums">{jadwal.jadwal_berikutnya || '-'} <span className="text-xs text-[#9C9C9C]">WIB</span></p>
+            <p className="text-lg font-semibold text-[#C9A96E] tabular-nums">{jadwal.next_run || '-'} <span className="text-xs text-[#9C9C9C]">WIB</span></p>
           </div>
           <div>
             <p className="text-[11px] text-[#9C9C9C] uppercase tracking-wider">Status</p>
-            <p className={`text-sm font-semibold ${jadwal.aktif ? 'text-emerald-300' : 'text-[#ff8a8a]'}`}>
-              {jadwal.aktif ? 'AKTIF — bot posting otomatis' : 'MATI — auto-post dinonaktifkan'}
+            <p className={`text-sm font-semibold ${jadwal.enabled ? 'text-emerald-300' : 'text-[#ff8a8a]'}`}>
+              {jadwal.enabled ? 'AKTIF — bot posting otomatis' : 'MATI — auto-post dinonaktifkan'}
             </p>
           </div>
         </div>
@@ -276,20 +413,21 @@ export default function AutoPostPage() {
         <div className="mt-4 flex flex-wrap items-center gap-4">
           <button
             type="button"
-            onClick={() => setJadwal({ ...jadwal, aktif: !jadwal.aktif })}
+            onClick={() => setJadwal({ ...jadwal, enabled: !jadwal.enabled })}
             className={`inline-flex items-center gap-2 h-9 px-4 rounded-xl text-sm cursor-pointer border ${
-              jadwal.aktif ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-white/12 text-[#9C9C9C]'
+              jadwal.enabled ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-white/12 text-[#9C9C9C]'
             }`}
           >
-            {jadwal.aktif ? <CheckCircle2 className="w-4 h-4" aria-hidden="true" /> : <XCircle className="w-4 h-4" aria-hidden="true" />}
-            {jadwal.aktif ? 'Auto-post AKTIF (klik untuk matikan)' : 'Auto-post MATI (klik untuk nyalakan)'}
+            {jadwal.enabled ? <CheckCircle2 className="w-4 h-4" aria-hidden="true" /> : <XCircle className="w-4 h-4" aria-hidden="true" />}
+            {jadwal.enabled ? 'Auto-post AKTIF (klik untuk matikan)' : 'Auto-post MATI (klik untuk nyalakan)'}
           </button>
         </div>
 
+        {/* Jam Dasar & Persiapan */}
         <div className="mt-4">
-          <p className="text-xs text-[#9C9C9C] mb-2">Jam dasar posting (menitnya diacak otomatis oleh bot lokal):</p>
+          <p className="text-xs text-[#9C9C9C] mb-2">Jam dasar posting:</p>
           <div className="flex flex-wrap items-center gap-2">
-            {jadwal.jam_dasar.map((jam, i) => (
+            {jadwal.times.map((jam, i) => (
               <span key={i} className="inline-flex items-center gap-1">
                 <input
                   type="time"
@@ -297,7 +435,7 @@ export default function AutoPostPage() {
                   onChange={(e) => ubahJam(i, e.target.value)}
                   className="h-9 rounded-xl bg-white/[0.04] hairline px-3 text-sm text-[#F5F5F5] outline-none focus:border-[#C9A96E]/50"
                 />
-                {jadwal.jam_dasar.length > 1 && (
+                {jadwal.times.length > 1 && (
                   <button
                     type="button"
                     onClick={() => hapusJam(i)}
@@ -317,14 +455,64 @@ export default function AutoPostPage() {
               <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Tambah Jam
             </button>
           </div>
-          {jadwal.terakhir_diubah && jadwal.terakhir_diubah !== '-' && (
-            <p className="text-[11px] text-[#6f6f6f] mt-2.5">Terakhir diubah: {jadwal.terakhir_diubah} WIB</p>
-          )}
         </div>
 
         <div className="mt-4">
-          <button type="button" onClick={simpanJadwal} disabled={!!busy || !tokenSet} className={`${BTN} btn-gold text-[#1a1a1a] font-semibold`}>
-            <Save className="w-4 h-4" aria-hidden="true" /> {busy === 'jadwal' ? 'Menyimpan...' : 'Simpan Jadwal ke GitHub'}
+          <label className="block">
+            <span className="text-xs text-[#9C9C9C]">Persiapan sebelum posting (menit)</span>
+            <select
+              value={jadwal.prepare_minutes}
+              onChange={(e) => setJadwal({ ...jadwal, prepare_minutes: parseInt(e.target.value, 10) })}
+              className="mt-1 h-10 rounded-xl bg-white/[0.04] hairline px-3 text-sm text-[#F5F5F5] outline-none focus:border-[#C9A96E]/50 cursor-pointer"
+            >
+              {PREPARE_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>{opt} menit</option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        {/* Cookies FB */}
+        <div className="mt-4">
+          <label className="block">
+            <span className="text-xs text-[#9C9C9C] flex items-center gap-1.5">
+              <Cookie className="w-3.5 h-3.5" aria-hidden="true" /> Cookies Akun Facebook (JSON)
+            </span>
+            <textarea
+              value={cookies}
+              onChange={(e) => setCookies(e.target.value)}
+              rows={5}
+              className="mt-1 w-full rounded-xl bg-white/[0.04] hairline px-3.5 py-2.5 text-sm text-[#F5F5F5] outline-none focus:border-[#C9A96E]/50 placeholder:text-[#6f6f6f] font-mono resize-y"
+              placeholder='{"c_user": "...", "xs": "...", "datr": "..."}'
+            />
+            <span className="mt-1 block text-[11px] leading-4 text-[#6f6f6f]">
+              Tempelkan JSON cookies FB di sini. Otomatis dimuat dari cookies.json di GitHub jika ada.
+            </span>
+          </label>
+        </div>
+
+        {jadwal.terakhir_diubah && jadwal.terakhir_diubah !== '-' && (
+          <p className="text-[11px] text-[#6f6f6f] mt-3">Terakhir diubah: {jadwal.terakhir_diubah} WIB</p>
+        )}
+
+        {/* Tombol Simpan Gabungan */}
+        <div className="mt-4">
+          <button
+            type="button"
+            onClick={simpanJadwalCookies}
+            disabled={!!busy || !tokenSet}
+            className={`${BTN} btn-gold text-[#1a1a1a] font-semibold w-full sm:w-auto`}
+          >
+            {busy === 'jadwal' || busy === 'dispatch' ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                {loadingStage || 'Memproses...'}
+              </>
+            ) : (
+              <>
+                <Save className="w-4 h-4" aria-hidden="true" /> Simpan Jadwal, Cookies &amp; Sinkron ke Bot
+              </>
+            )}
           </button>
         </div>
       </div>
