@@ -119,7 +119,7 @@ export default function AutoPostPage() {
     try {
       await api('/api/github', { method: 'PUT', json: { repo, branch, token } })
       setTokenSet(true)
-      const t = await api<{ ok: boolean; pesan: string }>('/api/github', { method: 'POST', json: { action: 'test' } })
+      const t = await api<{ ok: boolean; pesan: string }>('/api/github', { method: 'POST', keepalive: true, json: { action: 'test' } })
       setStatus({ ok: t.ok, pesan: t.pesan })
       toast.success(t.ok ? 'Koneksi GitHub berhasil!' : 'Koneksi gagal — cek pesan di bawah.')
       setToken('')
@@ -133,7 +133,7 @@ export default function AutoPostPage() {
   const sinkronStok = async () => {
     setBusy('sync')
     try {
-      const r = await api<{ ok: boolean; pesan: string }>('/api/github', { method: 'POST', json: { action: 'sync-stok' } })
+      const r = await api<{ ok: boolean; pesan: string }>('/api/github', { method: 'POST', keepalive: true, json: { action: 'sync-stok' } })
       toast.success(r.pesan || 'Stok tersinkron ke GitHub.')
       await muatSemua()
     } catch (err) {
@@ -148,7 +148,7 @@ export default function AutoPostPage() {
     setBotTimeout(false)
     setLoadingStage('1/3 Menyimpan jadwal & cookies ke GitHub...')
     try {
-      const r = await api<{ ok: boolean; pesan: string; trigger_id?: string }>('/api/github', { method: 'POST', json: { action: 'picu-bot' } })
+      const r = await api<{ ok: boolean; pesan: string; trigger_id?: string }>('/api/github', { method: 'POST', keepalive: true, json: { action: 'picu-bot' } })
       if (r.ok) {
         const triggerId = r.trigger_id || Date.now().toString()
         setLoadingStage('2/3 Menunggu bot HP membaca jadwal & hidup...')
@@ -173,7 +173,7 @@ export default function AutoPostPage() {
   const tarikStok = async () => {
     setBusy('tarik')
     try {
-      const r = await api<{ ok: boolean; pesan: string }>('/api/github', { method: 'POST', json: { action: 'sinkron-balik' } })
+      const r = await api<{ ok: boolean; pesan: string }>('/api/github', { method: 'POST', keepalive: true, json: { action: 'sinkron-balik' } })
       toast.success(r.pesan || 'Stok tersinkron dari GitHub.')
       await muatSemua()
     } catch (err) {
@@ -231,7 +231,7 @@ export default function AutoPostPage() {
 
       const triggerId = Date.now().toString()
       const r = await api<{ ok: boolean; jadwal: Jadwal; pesan: string }>('/api/github', {
-        method: 'POST',
+        method: 'POST', keepalive: true,
         json: {
           action: 'save-jadwal',
           enabled: jadwal.enabled,
