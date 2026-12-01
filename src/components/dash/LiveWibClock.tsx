@@ -1,7 +1,6 @@
 'use client'
 
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
 
 interface SchedState {
   enabled: boolean
@@ -34,18 +33,13 @@ const emptySubscribe = () => () => {}
 function RollingDigit({ value }: { value: string }) {
   return (
     <span className="relative inline-flex h-[1.25em] w-[0.65em] overflow-hidden justify-center items-center">
-      <AnimatePresence mode="popLayout" initial={false}>
-        <motion.span
-          key={value}
-          initial={{ y: '85%', opacity: 0 }}
-          animate={{ y: '0%', opacity: 1 }}
-          exit={{ y: '-85%', opacity: 0 }}
-          transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-          className="absolute inset-0 flex items-center justify-center tabular-nums"
-        >
-          {value}
-        </motion.span>
-      </AnimatePresence>
+      <span
+        key={value}
+        style={{ animation: 'glmDigitRoll 0.28s cubic-bezier(0.22, 1, 0.36, 1)' }}
+        className="inline-flex items-center justify-center tabular-nums"
+      >
+        {value}
+      </span>
     </span>
   )
 }
@@ -143,6 +137,7 @@ export default function LiveWibClock() {
 
   return (
     <div className="inline-flex items-center gap-1.5">
+      <style>{`@keyframes glmDigitRoll { 0% { transform: translateY(80%); opacity: 0; } 100% { transform: translateY(0%); opacity: 1; } }`}</style>
       {badge && (
         <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 animate-pulse">
           {badge}
