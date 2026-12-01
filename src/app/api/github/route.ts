@@ -120,7 +120,18 @@ export async function POST(req: NextRequest) {
         })
       }
       case 'save-jadwal': {
-        const jadwal = await simpanJadwal({ aktif: body.enabled ?? body.aktif ?? true, jam_dasar: Array.isArray(body.times) && body.times.length ? body.times : body.jam_dasar, prepare_minutes: body.prepare_minutes, trigger_id: body.trigger_id })())}))
+        const b = body as Record<string, unknown>
+        const rawTimes = Array.isArray(b.times) && b.times.length > 0
+          ? b.times.map(String)
+          : Array.isArray(b.jam_dasar) && b.jam_dasar.length > 0
+            ? b.jam_dasar.map(String)
+            : undefined
+        const jadwal = await simpanJadwal({
+          aktif: typeof b.enabled === 'boolean' ? b.enabled : typeof b.aktif === 'boolean' ? b.aktif : true,
+          jam_dasar: rawTimes,
+          prepare_minutes: typeof b.prepare_minutes === 'number' ? b.prepare_minutes : Number(b.prepare_minutes || 15),
+          trigger_id: typeof b.trigger_id === 'string' ? b.trigger_id : String(Date.now()),
+        })
         return NextResponse.json({ ok: true, jadwal, pesan: 'Jadwal tersimpan ke jadwal.json di GitHub.' })
       }
       case 'poll': {

@@ -1,7 +1,13 @@
 'use client'
 
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
+
+interface SchedState {
+  enabled: boolean
+  times: string[]
+  prep: number
+}
 
 function getWibParts() {
   const p = new Intl.DateTimeFormat('en-GB', {
@@ -23,6 +29,8 @@ function getWibParts() {
   }
 }
 
+const emptySubscribe = () => () => {}
+
 function RollingDigit({ value }: { value: string }) {
   return (
     <span className="relative inline-flex h-[1.25em] w-[0.66em] overflow-hidden justify-center items-center">
@@ -32,7 +40,7 @@ function RollingDigit({ value }: { value: string }) {
           initial={{ y: '85%', opacity: 0 }}
           animate={{ y: '0%', opacity: 1 }}
           exit={{ y: '-85%', opacity: 0 }}
-          transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
           className="absolute inset-0 flex items-center justify-center tabular-nums"
         >
           {value}
@@ -43,51 +51,76 @@ function RollingDigit({ value }: { value: string }) {
 }
 
 export default function LiveWibClock() {
-  const [mounted, setMounted] = useState(false)
+  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false)
   const [now, setNow] = useState(getWibParts)
-  const [sched, setSched] = useState<{ enabled: boolean; times: string[]; prep: number }>({
-    enabled: true,
-    times: [],
-    prep: 15,
-  })
-  const [fired, setFired] = useState('')
-
-  const loadSchedule = async () => {
-    try {
-      const res = await fetch('/api/github', { cache: 'no-store' })
-      const d = await res.json()
-      if (d?.jadwal) {
-        const raw = d.jadwal.times ?? d.jadwal.jam_dasar ?? []
-        setSched({
-          enabled: d.jadwal.enabled ?? d.jadwal.aktif ?? true,
-          times: Array.isArray(raw) ? raw.map((x: string) => String(x).replace(':', '.')) : [],
-          prep: Number(d.jadwal.prepare_minutes ?? 15),
-        })
-      }
-    } catch {}
-  }
+  const [sched, setSched] = useState<SchedState>({ enabled: true, times: [], prep: 15 })
+  const schedRef = useRef<SchedState>(sched)
+  const firedRef = useRef<string>('')
 
   useEffect(() => {
-    setMounted(true)
-    setNow(getWibParts())
-    loadSchedule()
+    schedRef.current = sched
+  }, [sched])
+
+  useEffect(() => {
+    let active = true
+    const fetchSched = () => {
+      fetch('/api/github', { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((d: { jadwal?: { enabled?: boolean; aktif?: boolean; times?: string[]; jam_dasar?: string[]; prepare_minutes?: number } }) => {
+          if (!active || !d?.jadwal) return
+          const raw = d.jadwal.times ?? d.jadwal.jam_dasar ?? []
+          setSched({
+            enabled: d.jadwal.enabled ?? d.jadwal.aktif ?? true,
+            times: Array.isArray(raw) ? raw.map((x) => String(x).replace(':', '.')) : [],
+            prep: Number(d.jadwal.prepare_minutes ?? 15),
+          })
+        })
+        .catch(() => {})
+    }
+
+    fetchSched()
+
     const onUpd = (e: Event) => {
-      const dt = (e as CustomEvent).detail
+      const dt = (e as CustomEvent<{ enabled?: boolean; times?: string[]; prepare_minutes?: number }>).detail
       if (dt) {
+        firedRef.current = ''
         setSched({
           enabled: dt.enabled ?? true,
           times: Array.isArray(dt.times) ? dt.times : [],
           prep: Number(dt.prepare_minutes ?? 15),
         })
-        setFired('')
       } else {
-        loadSchedule()
+        fetchSched()
       }
     }
+
     window.addEventListener('glm-jadwal-updated', onUpd)
-    const t1 = setInterval(() => setNow(getWibParts()), 1000)
-    const t2 = setInterval(loadSchedule, 30000)
+
+    const t1 = setInterval(() => {
+      const cur = getWibParts()
+      setNow(cur)
+      const st = schedRef.current
+      if (!st.enabled) return
+      for (const s of st.times) {
+        const [h, m] = String(s).replace('.', ':').split(':')
+        const diff = Number(h || 0) * 3600 + Number(m || 0) * 60 - cur.sec
+        if (diff <= Math.max(0, st.prep * 60) && diff >= -120) {
+          if (firedRef.current !== s) {
+            firedRef.current = s
+            fetch('/api/github', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'picu-bot' }),
+            }).catch(() => {})
+          }
+          break
+        }
+      }
+    }, 1000)
+
+    const t2 = setInterval(fetchSched, 30000)
     return () => {
+      active = false
       window.removeEventListener('glm-jadwal-updated', onUpd)
       clearInterval(t1)
       clearInterval(t2)
@@ -95,34 +128,21 @@ export default function LiveWibClock() {
   }, [])
 
   let badge = ''
-  let slotHit = ''
   if (mounted && sched.enabled) {
     for (const s of sched.times) {
       const [h, m] = String(s).replace('.', ':').split(':')
       const diff = Number(h || 0) * 3600 + Number(m || 0) * 60 - now.sec
       if (diff <= Math.max(0, sched.prep * 60) && diff >= -120) {
-        slotHit = s
         badge = diff > 0 ? `Warm-up ${Math.floor(diff / 60)}m ${diff % 60}d -> ${s}` : `POSTING (${s})`
         break
       }
     }
   }
 
-  useEffect(() => {
-    if (slotHit && fired !== slotHit) {
-      setFired(slotHit)
-      fetch('/api/github', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'picu-bot' }),
-      }).catch(() => {})
-    }
-  }, [slotHit, fired])
-
   const digits = `${now.hh}:${now.mm}:${now.ss}`.split('')
 
   return (
-    <div className="inline-flex items-center gap-2">
+    <div className="inline-flex items-center gap-1.5">
       {badge && (
         <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 animate-pulse">
           {badge}
