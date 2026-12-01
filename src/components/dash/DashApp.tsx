@@ -298,7 +298,6 @@ export default function DashApp() {
             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
             {roleChip}
           </span>
-          <LiveWibClock />
         </header>
 
         <main className="flex-1 p-4 md:p-8 max-w-6xl w-full mx-auto">
