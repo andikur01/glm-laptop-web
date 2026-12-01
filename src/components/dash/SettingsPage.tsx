@@ -318,8 +318,6 @@ export default function SettingsPage() {
       </Section>
 
       {/* New Bot Settings Section */}
-      <Section title="Pengaturan Bot" desc="Masukkan cookies akun Facebook dalam format JSON untuk otomisasi.">
-        <textarea
           value={draft.fb_cookies || ''}
           onChange={(e) => set('fb_cookies', e.target.value)}
           rows={4}
@@ -329,23 +327,6 @@ export default function SettingsPage() {
       </Section>
 
       {/* New Automation Settings Section */}
-      <Section title="Pengaturan Otomatis" desc="Persiapan sebelum posting dan jadwal otomatis.">
-        <div className="mb-4">
-          <label className="block">
-            <span className="text-xs text-[#9C9C9C]">Persiapan sebelum posting (menit)</span>
-            <select
-              value={draft.prepare_minutes?.toString() ?? '0'}
-              onChange={(e) => set('prepare_minutes', parseInt(e.target.value, 10) || 0)}
-              className="mt-1.5 w-full h-10 rounded-xl bg-white/[0.04] hairline px-3.5 text-sm outline-none focus:border-[#C9A96E]/50"
-            >
-              <option value="0">0 menit</option>
-              <option value="5">5 menit</option>
-              <option value="10">10 menit</option>
-              <option value="15">15 menit</option>
-              <option value="30">30 menit</option>
-            </select>
-          </label>
-        </div>
 
         <div className="mb-4">
           <h3 className="text-sm text-[#F5F5F5] mb-2">Jadwal Otomatis</h3>
