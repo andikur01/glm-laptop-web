@@ -78,7 +78,7 @@ export default function AutoPostPage() {
           ...JADWAL_DEFAULT,
           ...cfg.jadwal,
           enabled: cfg.jadwal.enabled ?? cfg.jadwal.aktif ?? true,
-          times: cfg.jadwal.times ?? cfg.jadwal.jam_dasar ?? JADWAL_DEFAULT.times,
+          times: (cfg.jadwal.times ?? cfg.jadwal.jam_dasar ?? JADWAL_DEFAULT.times).map((t: string) => String(t).replace(':', '.')),
           prepare_minutes: cfg.jadwal.prepare_minutes ?? 10,
           next_run: cfg.jadwal.next_run ?? cfg.jadwal.jadwal_berikutnya ?? '-',
           trigger_id: cfg.jadwal.trigger_id ?? '',
@@ -243,15 +243,20 @@ export default function AutoPostPage() {
       })
       
       if (r.jadwal) {
-        setJadwal({
-          ...JADWAL_DEFAULT,
+        lastSaveTsRef.current = Date.now()
+        const rawT = r.jadwal.times ?? r.jadwal.jam_dasar ?? jadwal.times
+        const normT = Array.isArray(rawT) && rawT.length > 0
+          ? rawT.map((t: string) => String(t).replace(':', '.'))
+          : jadwal.times
+        setJadwal((prev) => ({
+          ...prev,
           ...r.jadwal,
-          enabled: r.jadwal.enabled ?? r.jadwal.aktif ?? jadwal.enabled,
-          times: r.jadwal.times ?? r.jadwal.jam_dasar ?? jadwal.times,
-          prepare_minutes: r.jadwal.prepare_minutes ?? jadwal.prepare_minutes,
-          next_run: r.jadwal.next_run ?? r.jadwal.jadwal_berikutnya ?? jadwal.next_run,
-          trigger_id: r.jadwal.trigger_id ?? triggerId,
-        })
+          enabled: r.jadwal.enabled ?? r.jadwal.aktif ?? prev.enabled,
+          times: normT,
+          prepare_minutes: r.jadwal.prepare_minutes ?? prev.prepare_minutes,
+          next_run: r.jadwal.next_run ?? r.jadwal.jadwal_berikutnya ?? prev.next_run,
+          trigger_id: triggerId,
+        }))
       }
 
       setLoadingStage('2/3 Menunggu bot HP membaca jadwal & hidup...')

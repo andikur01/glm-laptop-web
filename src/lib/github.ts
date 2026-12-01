@@ -528,7 +528,7 @@ export async function pollRiwayat(): Promise<{
 }> {
   const cfg = await getGhConfig()
   if (!cfg) return { configured: false, semua: [], jadwal: null, diubahIds: [], dibuat: 0, diperbarui: 0 }
-  const { text } = await ghGet(cfg, 'riwayat_post.json')
+  const { text } = await ghGet(cfg, file === 'cookies' ? 'cookies.json' : file === 'worker_ack' ? 'worker_ack.json' : 'riwayat_post.json')
   const semua = (parseJsonAman(text) as RiwayatEntri[]) || []
   const { text: jadwalText } = await ghGet(cfg, 'jadwal.json')
   const jadwal = jadwalText ? safeParseObj<Jadwal>(jadwalText) : null
