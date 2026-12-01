@@ -1,126 +1,72 @@
 'use client'
-
 import React, { useEffect, useState } from 'react'
 
-interface ScheduleInfo {
-  enabled: boolean
-  times: string[]
-  prepare_minutes: number
-}
-
-function getWibNow() {
-  const now = new Date()
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Jakarta',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  }).formatToParts(now)
-  const get = (t: string) => parts.find((p) => p.type === t)?.value || '00'
-  const hh = Number(get('hour'))
-  const mm = Number(get('minute'))
-  const ss = Number(get('second'))
-  return {
-    text: `${get('hour')}:${get('minute')}:${get('second')} WIB`,
-    totalSec: hh * 3600 + mm * 60 + ss,
-  }
+function wibNow() {
+  const p = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+  }).formatToParts(new Date())
+  const g = (k: string) => p.find((x) => x.type === k)?.value || '00'
+  return { label: `${g('hour')}:${g('minute')}:${g('second')} WIB`, sec: +g('hour') * 3600 + +g('minute') * 60 + +g('second') }
 }
 
 export default function LiveWibClock() {
-  const [clock, setClock] = useState(() => getWibNow())
-  const [sched, setSched] = useState<ScheduleInfo>({ enabled: true, times: [], prepare_minutes: 15 })
-  const [triggeredSlot, setTriggeredSlot] = useState('')
+  const [now, setNow] = useState(wibNow)
+  const [sched, setSched] = useState<{ enabled: boolean; times: string[]; prep: number }>({ enabled: true, times: [], prep: 15 })
+  const [fired, setFired] = useState('')
 
-  const loadSchedule = async () => {
+  const load = async () => {
     try {
-      const r = await fetch('/api/github', { cache: 'no-store' })
-      const d = await r.json()
+      const d = await (await fetch('/api/github', { cache: 'no-store' })).json()
       if (d?.jadwal) {
-        const rawT = d.jadwal.times ?? d.jadwal.jam_dasar ?? []
+        const raw = d.jadwal.times ?? d.jadwal.jam_dasar ?? []
         setSched({
           enabled: d.jadwal.enabled ?? d.jadwal.aktif ?? true,
-          times: Array.isArray(rawT) ? rawT.map((x: string) => String(x).replace(':', '.')) : [],
-          prepare_minutes: Number(d.jadwal.prepare_minutes ?? 15),
+          times: Array.isArray(raw) ? raw.map((x: string) => String(x).replace(':', '.')) : [],
+          prep: Number(d.jadwal.prepare_minutes ?? 15),
         })
       }
     } catch {}
   }
 
   useEffect(() => {
-    loadSchedule()
-    const onUpdated = (e: Event) => {
-      const detail = (e as CustomEvent).detail
-      if (detail) {
-        setSched({
-          enabled: detail.enabled ?? true,
-          times: Array.isArray(detail.times) ? detail.times : [],
-          prepare_minutes: Number(detail.prepare_minutes ?? 15),
-        })
-        setTriggeredSlot('')
-      } else {
-        loadSchedule()
-      }
+    load()
+    const onUpd = (e: Event) => {
+      const dt = (e as CustomEvent).detail
+      if (dt) { setSched({ enabled: dt.enabled ?? true, times: dt.times || [], prep: Number(dt.prepare_minutes ?? 15) }); setFired('') }
+      else load()
     }
-    window.addEventListener('glm-jadwal-updated', onUpdated)
-    const tick = setInterval(() => setClock(getWibNow()), 1000)
-    const syncTimer = setInterval(loadSchedule, 30000)
-    return () => {
-      window.removeEventListener('glm-jadwal-updated', onUpdated)
-      clearInterval(tick)
-      clearInterval(syncTimer)
-    }
+    window.addEventListener('glm-jadwal-updated', onUpd)
+    const t1 = setInterval(() => setNow(wibNow()), 1000)
+    const t2 = setInterval(load, 30000)
+    return () => { window.removeEventListener('glm-jadwal-updated', onUpd); clearInterval(t1); clearInterval(t2) }
   }, [])
 
-  // Evaluasi apakah jam real-time WIB sudah masuk jendela post / sisa waktu mepet
-  let activeLabel = ''
-  let activeSlot = ''
-  if (sched.enabled && sched.times.length > 0) {
-    for (const slot of sched.times) {
-      const [hStr, mStr] = String(slot).replace('.', ':').split(':')
-      const targetSec = Number(hStr || 0) * 3600 + Number(mStr || 0) * 60
-      const leadSec = Math.max(0, sched.prepare_minutes * 60)
-      const diff = targetSec - clock.totalSec
-      if (diff <= leadSec && diff >= -120) {
-        activeSlot = slot
-        if (diff > 0) {
-          const mLeft = Math.floor(diff / 60)
-          const sLeft = diff % 60
-          activeLabel = `Warm-up ${mLeft}m ${sLeft}d -> Post ${slot}`
-        } else {
-          activeLabel = `POSTING AKTIF (${slot})`
-        }
+  let badge = '', slotHit = ''
+  if (sched.enabled) {
+    for (const s of sched.times) {
+      const [h, m] = String(s).replace('.', ':').split(':')
+      const diff = (+h * 3600 + +m * 60) - now.sec
+      if (diff <= Math.max(0, sched.prep * 60) && diff >= -120) {
+        slotHit = s
+        badge = diff > 0 ? `Warm-up ${Math.floor(diff / 60)}m ${diff % 60}d -> ${s}` : `POSTING AKTIF (${s})`
         break
       }
     }
   }
 
   useEffect(() => {
-    if (activeSlot && triggeredSlot !== activeSlot) {
-      setTriggeredSlot(activeSlot)
-      fetch('/api/github', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'picu-bot' }),
-      }).catch(() => {})
+    if (slotHit && fired !== slotHit) {
+      setFired(slotHit)
+      fetch('/api/github', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'picu-bot' }) }).catch(() => {})
     }
-  }, [activeSlot, triggeredSlot])
+  }, [slotHit, fired])
 
   return (
     <div className="flex items-center gap-2">
-      {activeLabel && (
-        <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 animate-pulse">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-          {activeLabel}
-        </span>
-      )}
-      <div
-        title="Jam Real-Time WIB tersinkron ke Auto-Post FB"
-        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#161616] border border-[#C9A96E]/35 text-[#F5F5F5] text-xs font-mono tracking-tight"
-      >
-        <span className="w-2 h-2 rounded-full bg-[#C9A96E] animate-ping" />
-        <span>{clock.text}</span>
-      </div>
+      {badge && <span className="px-2 py-0.5 rounded-full text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 animate-pulse">{badge}</span>}
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#161616] border border-[#C9A96E]/40 text-[#F5F5F5] text-xs font-mono">
+        <span className="w-2 h-2 rounded-full bg-[#C9A96E] animate-ping" />{now.label}
+      </span>
     </div>
   )
 }
