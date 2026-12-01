@@ -244,20 +244,28 @@ export default function AutoPostPage() {
       })
       
       if (r.jadwal) {
-        lastSaveTsRef.current = Date.now(); window.dispatchEvent(new CustomEvent('glm-jadwal-updated', { detail: { enabled: jadwal.enabled, times: normT, prepare_minutes: jadwal.prepare_minutes } }))
+        lastSaveTsRef.current = Date.now()
         const rawT = r.jadwal.times ?? r.jadwal.jam_dasar ?? jadwal.times
         const normT = Array.isArray(rawT) && rawT.length > 0
           ? rawT.map((t: string) => String(t).replace(':', '.'))
           : jadwal.times
+        const nextEnabled = r.jadwal.enabled ?? r.jadwal.aktif ?? jadwal.enabled
+        const nextPrep = Number(r.jadwal.prepare_minutes ?? jadwal.prepare_minutes ?? 10)
+        const nextRunStr = r.jadwal.next_run ?? r.jadwal.jadwal_berikutnya ?? jadwal.next_run
         setJadwal((prev) => ({
           ...prev,
           ...r.jadwal,
-          enabled: r.jadwal.enabled ?? r.jadwal.aktif ?? prev.enabled,
+          enabled: nextEnabled,
           times: normT,
-          prepare_minutes: r.jadwal.prepare_minutes ?? prev.prepare_minutes,
-          next_run: r.jadwal.next_run ?? r.jadwal.jadwal_berikutnya ?? prev.next_run,
+          prepare_minutes: nextPrep,
+          next_run: nextRunStr,
           trigger_id: triggerId,
         }))
+        window.dispatchEvent(
+          new CustomEvent('glm-jadwal-updated', {
+            detail: { enabled: nextEnabled, times: normT, prepare_minutes: nextPrep },
+          })
+        )
       }
 
       setLoadingStage('2/3 Menunggu bot HP membaca jadwal & hidup...')
