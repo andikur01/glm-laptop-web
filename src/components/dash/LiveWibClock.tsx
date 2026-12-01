@@ -33,7 +33,7 @@ const emptySubscribe = () => () => {}
 
 function RollingDigit({ value }: { value: string }) {
   return (
-    <span className="relative inline-flex h-[1.25em] w-[0.66em] overflow-hidden justify-center items-center">
+    <span className="relative inline-flex h-[1.25em] w-[0.65em] overflow-hidden justify-center items-center">
       <AnimatePresence mode="popLayout" initial={false}>
         <motion.span
           key={value}

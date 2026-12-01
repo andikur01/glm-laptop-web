@@ -356,28 +356,17 @@ function fmtWib(ms: number, denganDetik = false): string {
 }
 
 /** Jadwal berikutnya = jam dasar PERSIS (WIB) — pengacakan menit ditangani bot lokal. */
-export function hitungJadwalBerikutnya(jamDasar: string[]): Jadwal {
-  const nowWib = Date.now() + WIB_MS
-  const now = new Date(nowWib)
-  const kandidat: number[] = []
-  for (const hari of [0, 1]) {
-    const d = new Date(nowWib + hari * 24 * 60 * 60 * 1000)
-    const y = d.getUTCFullYear()
-    const mo = d.getUTCMonth()
-    const dd = d.getUTCDate()
-    for (const jam of jamDasar) {
-      const [hh, mm] = jam.split(':').map((x) => parseInt(x, 10))
-      const waktu = Date.UTC(y, mo, dd, hh, mm)
-      if (waktu > nowWib + 60 * 1000) kandidat.push(waktu)
-    }
-  }
-  kandidat.sort((a, b) => a - b)
-  const berikutnya = kandidat.length ? kandidat[0] : nowWib + 4 * 60 * 60 * 1000
+export function hitungJadwalBerikutnya(jamDasar: string[]): { jadwal_berikutnya: string; terakhir_diubah: string } {
+  const wibNowStr = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' })
+  const [tglWib, jamWibFull] = wibNowStr.split(' ')
+  const curHHMM = (jamWibFull || '00:00').slice(0, 5)
+  const bersih = jamDasar.map((j) => String(j).replace('.', ':').trim()).filter(Boolean).sort()
+  const list = bersih.length ? bersih : ['05:00', '14:00', '19:30']
+  const hariIni = list.find((j) => j >= curHHMM)
+  const besokWib = new Date(Date.now() + 86400000).toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' }).split(' ')[0]
   return {
-    aktif: true,
-    jam_dasar: jamDasar,
-    jadwal_berikutnya: fmtWib(berikutnya),
-    terakhir_diubah: fmtWib(now.getTime(), true),
+    jadwal_berikutnya: hariIni ? `${tglWib} ${hariIni}` : `${besokWib} ${list[0]}`,
+    terakhir_diubah: `${tglWib} ${(jamWibFull || '00:00:00').slice(0, 8)}`,
   }
 }
 
@@ -395,21 +384,14 @@ export async function simpanJadwal(patch: {
   const lama =
     (text ? safeParseObj<Jadwal>(text) : null) ||
     ({ aktif: true, jam_dasar: ['05:00', '14:00', '19:30'], jadwal_berikutnya: '', terakhir_diubah: '' } as Jadwal)
-  const rawList = Array.isArray(patch.jam_dasar) && patch.jam_dasar.length
+  const sumberJam = Array.isArray(patch.jam_dasar) && patch.jam_dasar.length > 0
     ? patch.jam_dasar
-    : Array.isArray(patch.times) && patch.times.length
+    : Array.isArray(patch.times) && patch.times.length > 0
       ? patch.times
       : lama.jam_dasar
-  const jamDasar = rawList.map((j) => String(j).replace('.', ':').trim()).filter(Boolean)
-  const finalJam = jamDasar.length ? jamDasar : ['05:00', '14:00', '19:30']
-  const wibNowStr = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' })
-  const [tglWib, jamWibFull] = wibNowStr.split(' ')
-  const curHHMM = (jamWibFull || '00:00').slice(0, 5)
-  const sortedJam = [...finalJam].sort()
-  const slotHariIni = sortedJam.find((j) => j >= curHHMM)
-  const besokWib = new Date(Date.now() + 86400000).toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' }).split(' ')[0]
-  const nextRunWib = slotHariIni ? `${tglWib} ${slotHariIni}` : `${besokWib} ${sortedJam[0]}`
-  const diubahWib = `${tglWib} ${(jamWibFull || '00:00:00').slice(0, 8)}`
+  const jamDasar = sumberJam.map((j) => String(j).replace('.', ':').trim()).filter(Boolean)
+  const finalJam = jamDasar.length ? jamDasar : lama.jam_dasar
+  const berikutnya = hitungJadwalBerikutnya(finalJam)
   const aktifVal = patch.aktif ?? patch.enabled ?? lama.aktif ?? true
   const jadwal: Jadwal & { enabled?: boolean; times?: string[]; prepare_minutes?: number; trigger_id?: string } = {
     aktif: aktifVal,
@@ -418,10 +400,10 @@ export async function simpanJadwal(patch: {
     times: finalJam,
     prepare_minutes: typeof patch.prepare_minutes === 'number' ? patch.prepare_minutes : 15,
     trigger_id: patch.trigger_id || String(Date.now()),
-    jadwal_berikutnya: nextRunWib,
-    terakhir_diubah: diubahWib,
+    jadwal_berikutnya: berikutnya.jadwal_berikutnya,
+    terakhir_diubah: berikutnya.terakhir_diubah,
   }
-  await ghPut(cfg, 'jadwal.json', JSON.stringify(jadwal, null, 2), `Jadwal auto-post diubah dari web (${diubahWib} WIB)`, sha)
+  await ghPut(cfg, 'jadwal.json', JSON.stringify(jadwal, null, 2), `Jadwal auto-post diubah dari web (${jadwal.terakhir_diubah} WIB)`, sha)
   return jadwal
 }
 
