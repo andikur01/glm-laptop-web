@@ -66,6 +66,7 @@ export default function AutoPostPage() {
   const [botActive, setBotActive] = useState(false)
   const [botTimeout, setBotTimeout] = useState(false)
   const pollRef = useRef<NodeJS.Timeout | null>(null)
+  const lastSaveTsRef = useRef<number>(0)
 
   const muatSemua = async () => {
     try {
