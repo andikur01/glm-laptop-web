@@ -147,7 +147,7 @@ export async function picuJadwalSekarang(cfg?: GhConfig): Promise<{ ok: boolean;
   const { sha, text } = await ghGet(c, 'jadwal.json')
   const lama =
     (text ? safeParseObj<Jadwal>(text) : null) ||
-    ({ aktif: true, jam_dasar: (input.jam_dasar?.length ? input.jam_dasar : input.times?.length ? input.times : ['05:00', '06:30', '19:30']).map((j) => String(j).replace('.', ':')), '14:00', '19:30'], jadwal_berikutnya: hitungJadwalBerikutnyaWIB(input.jam_dasar ?? ['05:00', '06:30', '19:30']), terakhir_diubah: '' } as Jadwal)
+    ({ aktif: true, jam_dasar: ['05:00', '14:00', '19:30'], jadwal_berikutnya: '', terakhir_diubah: '' } as Jadwal)
   const jadwal: Jadwal = {
     aktif: true,
     jam_dasar: lama.jam_dasar?.length ? lama.jam_dasar : ['05:00', '14:00', '19:30'],
