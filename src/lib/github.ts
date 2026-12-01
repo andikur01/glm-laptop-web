@@ -356,7 +356,7 @@ function fmtWib(ms: number, denganDetik = false): string {
 }
 
 /** Jadwal berikutnya = jam dasar PERSIS (WIB) — pengacakan menit ditangani bot lokal. */
-export function hitungJadwalBerikutnya(jamDasar: string[]): { jadwal_berikutnya: string; terakhir_diubah: string } {
+export function hitungJadwalBerikutnya(jamDasar: string[]): Jadwal {
   const wibNowStr = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' })
   const [tglWib, jamWibFull] = wibNowStr.split(' ')
   const curHHMM = (jamWibFull || '00:00').slice(0, 5)
@@ -365,6 +365,8 @@ export function hitungJadwalBerikutnya(jamDasar: string[]): { jadwal_berikutnya:
   const hariIni = list.find((j) => j >= curHHMM)
   const besokWib = new Date(Date.now() + 86400000).toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' }).split(' ')[0]
   return {
+    aktif: true,
+    jam_dasar: list,
     jadwal_berikutnya: hariIni ? `${tglWib} ${hariIni}` : `${besokWib} ${list[0]}`,
     terakhir_diubah: `${tglWib} ${(jamWibFull || '00:00:00').slice(0, 8)}`,
   }
