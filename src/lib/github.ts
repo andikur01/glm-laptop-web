@@ -1,16 +1,3 @@
-
-function hitungJadwalBerikutnyaWIB(jamList: string[]): string {
-  const wibStr = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' })
-  const [tgl, waktu] = wibStr.split(' ')
-  const curHHMM = (waktu || '00:00').slice(0, 5)
-  const sorted = [...jamList].map((x) => String(x).replace('.', ':').trim()).filter(Boolean).sort()
-  if (sorted.length === 0) return `${tgl} 05:00`
-  const hariIni = sorted.find((j) => j >= curHHMM)
-  if (hariIni) return `${tgl} ${hariIni}`
-  const besok = new Date(Date.now() + 86400000).toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' }).split(' ')[0]
-  return `${besok} ${sorted[0]}`
-}
-
 import { db } from '@/lib/db'
 import { encryptSecret, decryptSecret } from '@/lib/pin'
 import { emitRealtime } from '@/lib/realtime'
@@ -34,6 +21,19 @@ export const GH_REPO_DEFAULT = 'andikur01/bot-auto-fb'
 export const GH_BRANCH_DEFAULT = 'main'
 const API = 'https://api.github.com'
 const WIB_MS = 7 * 60 * 60 * 1000
+
+function hitungJadwalBerikutnyaWIB(jamList: string[]): string {
+  const wibStr = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' })
+  const [tgl, waktu] = wibStr.split(' ')
+  const curHHMM = (waktu || '00:00').slice(0, 5)
+  const sorted = [...jamList].map((x) => String(x).replace('.', ':').trim()).filter(Boolean).sort()
+  if (sorted.length === 0) return `${tgl} 05:00`
+  const hariIni = sorted.find((j) => j >= curHHMM)
+  if (hariIni) return `${tgl} ${hariIni}`
+  const besok = new Date(Date.now() + 86400000).toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' }).split(' ')[0]
+  return `${besok} ${sorted[0]}`
+}
+
 
 export type GhConfig = { repo: string; branch: string; token: string }
 export type StokItem = {
@@ -158,7 +158,7 @@ export async function picuJadwalSekarang(cfg?: GhConfig): Promise<{ ok: boolean;
   const { sha, text } = await ghGet(c, 'jadwal.json')
   const lama =
     (text ? safeParseObj<Jadwal>(text) : null) ||
-    ({ aktif: true, jam_dasar: ['05:00', '14:00', '19:30'], jadwal_berikutnya: hitungJadwalBerikutnyaWIB((input as any)?.jam_dasar ?? (input as any)?.times ?? ['05:00', '06:30', '19:30']), terakhir_diubah: '' } as Jadwal)
+    ({ aktif: true, jam_dasar: (input.jam_dasar?.length ? input.jam_dasar : input.times?.length ? input.times : ['05:00', '06:30', '19:30']).map((j) => String(j).replace('.', ':')), '14:00', '19:30'], jadwal_berikutnya: hitungJadwalBerikutnyaWIB(input.jam_dasar ?? ['05:00', '06:30', '19:30']), terakhir_diubah: '' } as Jadwal)
   const jadwal: Jadwal = {
     aktif: true,
     jam_dasar: lama.jam_dasar?.length ? lama.jam_dasar : ['05:00', '14:00', '19:30'],
@@ -400,7 +400,7 @@ export async function simpanJadwal(patch: { aktif?: boolean; jam_dasar?: string[
     (text ? safeParseObj<Jadwal>(text) : null) ||
     ({ aktif: true, jam_dasar: ['05:00', '14:00', '19:30'], jadwal_berikutnya: '', terakhir_diubah: '' } as Jadwal)
   const jamMasuk = Array.isArray(patch.jam_dasar) ? patch.jam_dasar : lama.jam_dasar
-  const jamDasar = (Array.isArray(input?.jam_dasar) && ((input as any)?.jam_dasar?.length ? (input as any).jam_dasar : (input as any)?.times).length ? ((input as any)?.jam_dasar?.length ? (input as any).jam_dasar : (input as any)?.times) : Array.isArray((input as { times?: string[] })?.times) && (input as { times?: string[] }).times!.length ? (input as { times?: string[] }).times! : ['05:00', '06:30', '19:30']).map((j: string) => String(j).replace('.', ':'))
+  const jamDasar = (Array.isArray(input?.jam_dasar) && input.jam_dasar.length ? input.jam_dasar : Array.isArray((input as { times?: string[] })?.times) && (input as { times?: string[] }).times!.length ? (input as { times?: string[] }).times! : ['05:00', '06:30', '19:30']).map((j: string) => String(j).replace('.', ':'))
   const berikutnya = hitungJadwalBerikutnya(jamDasar.length ? jamDasar : lama.jam_dasar)
   const jadwal: Jadwal = {
     aktif: patch.aktif ?? lama.aktif ?? true,

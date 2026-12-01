@@ -287,7 +287,8 @@ export default function DashApp() {
           </button>
           <h1 className="font-display text-lg font-semibold text-[#F5F5F5]">{TITLES[activeSub]}</h1>
           <div className="flex-1" />
-          <span
+          <LiveWibClock />
+            <span
             className={`inline-flex items-center gap-1.5 text-[11px] rounded-full px-2.5 py-1 border ${
               user.role === 'CUSTOMER'
                 ? 'border-white/12 text-[#9C9C9C] bg-white/[0.04]'
