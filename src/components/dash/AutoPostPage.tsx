@@ -17,11 +17,14 @@ import { api } from '@/lib/format'
 
 type Jadwal = {
   enabled: boolean
+  aktif?: boolean
   times: string[]
+  jam_dasar?: string[]
   prepare_minutes: number
   next_run: string
-  trigger_id: string
-  terakhir_diubah: string
+  jadwal_berikutnya?: string
+  terakhir_diubah?: string
+  trigger_id?: string
 }
 
 type Riwayat = {

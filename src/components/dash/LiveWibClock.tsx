@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 
 interface SchedState {
   enabled: boolean
@@ -28,8 +28,6 @@ function getWibParts() {
   }
 }
 
-const emptySubscribe = () => () => {}
-
 function RollingDigit({ value }: { value: string }) {
   return (
     <span className="relative inline-flex h-[1.25em] w-[0.65em] overflow-hidden justify-center items-center">
@@ -37,6 +35,7 @@ function RollingDigit({ value }: { value: string }) {
         key={value}
         style={{ animation: 'glmDigitRoll 0.28s cubic-bezier(0.22, 1, 0.36, 1)' }}
         className="inline-flex items-center justify-center tabular-nums"
+        suppressHydrationWarning
       >
         {value}
       </span>
@@ -45,7 +44,6 @@ function RollingDigit({ value }: { value: string }) {
 }
 
 export default function LiveWibClock() {
-  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false)
   const [now, setNow] = useState(getWibParts)
   const [sched, setSched] = useState<SchedState>({ enabled: true, times: [], prep: 15 })
   const schedRef = useRef<SchedState>(sched)
@@ -122,7 +120,7 @@ export default function LiveWibClock() {
   }, [])
 
   let badge = ''
-  if (mounted && sched.enabled) {
+  if (sched.enabled) {
     for (const s of sched.times) {
       const [h, m] = String(s).replace('.', ':').split(':')
       const diff = Number(h || 0) * 3600 + Number(m || 0) * 60 - now.sec
@@ -139,7 +137,7 @@ export default function LiveWibClock() {
     <div className="inline-flex items-center gap-1.5">
       <style>{`@keyframes glmDigitRoll { 0% { transform: translateY(80%); opacity: 0; } 100% { transform: translateY(0%); opacity: 1; } }`}</style>
       {badge && (
-        <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 animate-pulse">
+        <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 animate-pulse" suppressHydrationWarning>
           {badge}
         </span>
       )}
@@ -148,17 +146,13 @@ export default function LiveWibClock() {
         className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/12 text-xs font-mono text-[#F5F5F5]"
       >
         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 blink-dot" aria-hidden="true" />
-        <span className="inline-flex items-center tracking-tight">
-          {mounted ? (
-            digits.map((ch, i) =>
-              ch === ':' ? (
-                <span key={i} className="px-[1px] text-[#C9A96E] animate-pulse">:</span>
-              ) : (
-                <RollingDigit key={i} value={ch} />
-              )
+        <span className="inline-flex items-center tracking-tight" suppressHydrationWarning>
+          {digits.map((ch, i) =>
+            ch === ':' ? (
+              <span key={i} className="px-[1px] text-[#C9A96E] animate-pulse">:</span>
+            ) : (
+              <RollingDigit key={i} value={ch} />
             )
-          ) : (
-            <span>--:--:--</span>
           )}
         </span>
         <span className="text-[10px] font-sans font-medium text-[#C9A96E]">WIB</span>
