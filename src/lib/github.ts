@@ -400,7 +400,7 @@ export async function simpanJadwal(patch: { aktif?: boolean; jam_dasar?: string[
     (text ? safeParseObj<Jadwal>(text) : null) ||
     ({ aktif: true, jam_dasar: ['05:00', '14:00', '19:30'], jadwal_berikutnya: '', terakhir_diubah: '' } as Jadwal)
   const jamMasuk = Array.isArray(patch.jam_dasar) ? patch.jam_dasar : lama.jam_dasar
-  const jamDasar = (Array.isArray(input?.jam_dasar) && input.jam_dasar.length ? input.jam_dasar : Array.isArray((input as { times?: string[] })?.times) && (input as { times?: string[] }).times!.length ? (input as { times?: string[] }).times! : ['05:00', '06:30', '19:30']).map((j: string) => String(j).replace('.', ':'))
+  const jamDasar = Array.isArray(jamMasuk) ? jamMasuk.map((j: string) => String(j).replace('.', ':')) : ['05:00', '14:00', '19:30']
   const berikutnya = hitungJadwalBerikutnya(jamDasar.length ? jamDasar : lama.jam_dasar)
   const jadwal: Jadwal = {
     aktif: patch.aktif ?? lama.aktif ?? true,
