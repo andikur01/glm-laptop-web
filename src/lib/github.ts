@@ -22,17 +22,6 @@ export const GH_BRANCH_DEFAULT = 'main'
 const API = 'https://api.github.com'
 const WIB_MS = 7 * 60 * 60 * 1000
 
-function hitungJadwalBerikutnyaWIB(jamList: string[]): string {
-  const wibStr = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' })
-  const [tgl, waktu] = wibStr.split(' ')
-  const curHHMM = (waktu || '00:00').slice(0, 5)
-  const sorted = [...jamList].map((x) => String(x).replace('.', ':').trim()).filter(Boolean).sort()
-  if (sorted.length === 0) return `${tgl} 05:00`
-  const hariIni = sorted.find((j) => j >= curHHMM)
-  if (hariIni) return `${tgl} ${hariIni}`
-  const besok = new Date(Date.now() + 86400000).toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' }).split(' ')[0]
-  return `${besok} ${sorted[0]}`
-}
 
 
 export type GhConfig = { repo: string; branch: string; token: string }
@@ -392,23 +381,47 @@ export function hitungJadwalBerikutnya(jamDasar: string[]): Jadwal {
   }
 }
 
-export async function simpanJadwal(patch: { aktif?: boolean; jam_dasar?: string[] }): Promise<Jadwal> {
+export async function simpanJadwal(patch: {
+  aktif?: boolean
+  enabled?: boolean
+  jam_dasar?: string[]
+  times?: string[]
+  prepare_minutes?: number
+  trigger_id?: string
+}): Promise<Jadwal> {
   const cfg = await getGhConfig()
   if (!cfg) throw new Error('Token GitHub belum disimpan di panel Auto-Post FB')
   const { sha, text } = await ghGet(cfg, 'jadwal.json')
   const lama =
     (text ? safeParseObj<Jadwal>(text) : null) ||
     ({ aktif: true, jam_dasar: ['05:00', '14:00', '19:30'], jadwal_berikutnya: '', terakhir_diubah: '' } as Jadwal)
-  const jamMasuk = Array.isArray(patch.jam_dasar) ? patch.jam_dasar : lama.jam_dasar
-  const jamDasar = Array.isArray(jamMasuk) ? jamMasuk.map((j: string) => String(j).replace('.', ':')) : ['05:00', '14:00', '19:30']
-  const berikutnya = hitungJadwalBerikutnya(jamDasar.length ? jamDasar : lama.jam_dasar)
-  const jadwal: Jadwal = {
-    aktif: patch.aktif ?? lama.aktif ?? true,
-    jam_dasar: jamDasar.length ? jamDasar : lama.jam_dasar,
-    jadwal_berikutnya: berikutnya.jadwal_berikutnya,
-    terakhir_diubah: berikutnya.terakhir_diubah,
+  const rawList = Array.isArray(patch.jam_dasar) && patch.jam_dasar.length
+    ? patch.jam_dasar
+    : Array.isArray(patch.times) && patch.times.length
+      ? patch.times
+      : lama.jam_dasar
+  const jamDasar = rawList.map((j) => String(j).replace('.', ':').trim()).filter(Boolean)
+  const finalJam = jamDasar.length ? jamDasar : ['05:00', '14:00', '19:30']
+  const wibNowStr = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' })
+  const [tglWib, jamWibFull] = wibNowStr.split(' ')
+  const curHHMM = (jamWibFull || '00:00').slice(0, 5)
+  const sortedJam = [...finalJam].sort()
+  const slotHariIni = sortedJam.find((j) => j >= curHHMM)
+  const besokWib = new Date(Date.now() + 86400000).toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' }).split(' ')[0]
+  const nextRunWib = slotHariIni ? `${tglWib} ${slotHariIni}` : `${besokWib} ${sortedJam[0]}`
+  const diubahWib = `${tglWib} ${(jamWibFull || '00:00:00').slice(0, 8)}`
+  const aktifVal = patch.aktif ?? patch.enabled ?? lama.aktif ?? true
+  const jadwal: Jadwal & { enabled?: boolean; times?: string[]; prepare_minutes?: number; trigger_id?: string } = {
+    aktif: aktifVal,
+    enabled: aktifVal,
+    jam_dasar: finalJam,
+    times: finalJam,
+    prepare_minutes: typeof patch.prepare_minutes === 'number' ? patch.prepare_minutes : 15,
+    trigger_id: patch.trigger_id || String(Date.now()),
+    jadwal_berikutnya: nextRunWib,
+    terakhir_diubah: diubahWib,
   }
-  await ghPut(cfg, 'jadwal.json', JSON.stringify(jadwal, null, 2), `Jadwal auto-post diubah dari web (${jadwal.terakhir_diubah} WIB)`, sha)
+  await ghPut(cfg, 'jadwal.json', JSON.stringify(jadwal, null, 2), `Jadwal auto-post diubah dari web (${diubahWib} WIB)`, sha)
   return jadwal
 }
 

@@ -287,8 +287,7 @@ export default function DashApp() {
           </button>
           <h1 className="font-display text-lg font-semibold text-[#F5F5F5]">{TITLES[activeSub]}</h1>
           <div className="flex-1" />
-          <LiveWibClock />
-            <span
+          <span
             className={`inline-flex items-center gap-1.5 text-[11px] rounded-full px-2.5 py-1 border ${
               user.role === 'CUSTOMER'
                 ? 'border-white/12 text-[#9C9C9C] bg-white/[0.04]'
@@ -299,9 +298,7 @@ export default function DashApp() {
             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
             {roleChip}
           </span>
-          <span className="hidden sm:inline-flex items-center gap-2 text-xs text-[#8A8A8A]">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 blink-dot" aria-hidden="true" /> Live
-          </span>
+          <LiveWibClock />
         </header>
 
         <main className="flex-1 p-4 md:p-8 max-w-6xl w-full mx-auto">

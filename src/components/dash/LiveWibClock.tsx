@@ -1,7 +1,9 @@
 'use client'
-import React, { useEffect, useState } from 'react'
 
-function wibNow() {
+import React, { useEffect, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+
+function getWibParts() {
   const p = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Jakarta',
     hour: '2-digit',
@@ -10,17 +12,39 @@ function wibNow() {
     hour12: false,
   }).formatToParts(new Date())
   const g = (k: string) => p.find((x) => x.type === k)?.value || '00'
-  const hh = Number(g('hour'))
-  const mm = Number(g('minute'))
-  const ss = Number(g('second'))
+  const hh = g('hour')
+  const mm = g('minute')
+  const ss = g('second')
   return {
-    label: `${g('hour')}:${g('minute')}:${g('second')} WIB`,
-    sec: hh * 3600 + mm * 60 + ss,
+    hh,
+    mm,
+    ss,
+    sec: Number(hh) * 3600 + Number(mm) * 60 + Number(ss),
   }
 }
 
+function RollingDigit({ value }: { value: string }) {
+  return (
+    <span className="relative inline-flex h-[1.25em] w-[0.66em] overflow-hidden justify-center items-center">
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.span
+          key={value}
+          initial={{ y: '85%', opacity: 0 }}
+          animate={{ y: '0%', opacity: 1 }}
+          exit={{ y: '-85%', opacity: 0 }}
+          transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+          className="absolute inset-0 flex items-center justify-center tabular-nums"
+        >
+          {value}
+        </motion.span>
+      </AnimatePresence>
+    </span>
+  )
+}
+
 export default function LiveWibClock() {
-  const [now, setNow] = useState(wibNow)
+  const [mounted, setMounted] = useState(false)
+  const [now, setNow] = useState(getWibParts)
   const [sched, setSched] = useState<{ enabled: boolean; times: string[]; prep: number }>({
     enabled: true,
     times: [],
@@ -28,9 +52,10 @@ export default function LiveWibClock() {
   })
   const [fired, setFired] = useState('')
 
-  const load = async () => {
+  const loadSchedule = async () => {
     try {
-      const d = await (await fetch('/api/github', { cache: 'no-store' })).json()
+      const res = await fetch('/api/github', { cache: 'no-store' })
+      const d = await res.json()
       if (d?.jadwal) {
         const raw = d.jadwal.times ?? d.jadwal.jam_dasar ?? []
         setSched({
@@ -43,7 +68,9 @@ export default function LiveWibClock() {
   }
 
   useEffect(() => {
-    load()
+    setMounted(true)
+    setNow(getWibParts())
+    loadSchedule()
     const onUpd = (e: Event) => {
       const dt = (e as CustomEvent).detail
       if (dt) {
@@ -54,12 +81,12 @@ export default function LiveWibClock() {
         })
         setFired('')
       } else {
-        load()
+        loadSchedule()
       }
     }
     window.addEventListener('glm-jadwal-updated', onUpd)
-    const t1 = setInterval(() => setNow(wibNow()), 1000)
-    const t2 = setInterval(load, 25000)
+    const t1 = setInterval(() => setNow(getWibParts()), 1000)
+    const t2 = setInterval(loadSchedule, 30000)
     return () => {
       window.removeEventListener('glm-jadwal-updated', onUpd)
       clearInterval(t1)
@@ -69,7 +96,7 @@ export default function LiveWibClock() {
 
   let badge = ''
   let slotHit = ''
-  if (sched.enabled) {
+  if (mounted && sched.enabled) {
     for (const s of sched.times) {
       const [h, m] = String(s).replace('.', ':').split(':')
       const diff = Number(h || 0) * 3600 + Number(m || 0) * 60 - now.sec
@@ -92,17 +119,35 @@ export default function LiveWibClock() {
     }
   }, [slotHit, fired])
 
+  const digits = `${now.hh}:${now.mm}:${now.ss}`.split('')
+
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="inline-flex items-center gap-2">
       {badge && (
         <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 animate-pulse">
           {badge}
         </span>
       )}
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#161616] border border-[#C9A96E]/45 text-[#F5F5F5] text-xs font-mono">
-        <span className="w-2 h-2 rounded-full bg-[#C9A96E] animate-ping" />
-        {now.label}
-      </span>
+      <div
+        title="Jam Real-Time WIB tersinkron ke Auto-Post FB"
+        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/12 text-xs font-mono text-[#F5F5F5]"
+      >
+        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 blink-dot" aria-hidden="true" />
+        <span className="inline-flex items-center tracking-tight">
+          {mounted ? (
+            digits.map((ch, i) =>
+              ch === ':' ? (
+                <span key={i} className="px-[1px] text-[#C9A96E] animate-pulse">:</span>
+              ) : (
+                <RollingDigit key={i} value={ch} />
+              )
+            )
+          ) : (
+            <span>--:--:--</span>
+          )}
+        </span>
+        <span className="text-[10px] font-sans font-medium text-[#C9A96E]">WIB</span>
+      </div>
     </div>
   )
 }
