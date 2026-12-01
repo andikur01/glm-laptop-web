@@ -1,4 +1,5 @@
 'use client'
+import LiveWibClock from './LiveWibClock'
 
 import { useEffect, useState } from 'react'
 import { io, type Socket } from 'socket.io-client'

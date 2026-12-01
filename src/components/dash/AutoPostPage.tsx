@@ -243,7 +243,7 @@ export default function AutoPostPage() {
       })
       
       if (r.jadwal) {
-        lastSaveTsRef.current = Date.now()
+        lastSaveTsRef.current = Date.now(); window.dispatchEvent(new CustomEvent('glm-jadwal-updated', { detail: { enabled: jadwal.enabled, times: normT, prepare_minutes: jadwal.prepare_minutes } }))
         const rawT = r.jadwal.times ?? r.jadwal.jam_dasar ?? jadwal.times
         const normT = Array.isArray(rawT) && rawT.length > 0
           ? rawT.map((t: string) => String(t).replace(':', '.'))
