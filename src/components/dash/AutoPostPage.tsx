@@ -73,7 +73,7 @@ export default function AutoPostPage() {
       setRepo(cfg.repo || 'andikur01/bot-auto-fb')
       setBranch(cfg.branch || 'main')
       setTokenSet(!!cfg.tokenSet)
-      if (cfg.jadwal) {
+      if (cfg.jadwal && Date.now() - lastSaveTsRef.current > 20000) {
         setJadwal({
           ...JADWAL_DEFAULT,
           ...cfg.jadwal,
