@@ -14,8 +14,6 @@ import {
   sinkronDariGithub,
 } from '@/lib/github'
 
-/** Panel Auto-Post FB. Token GitHub tidak pernah dikirim ke browser. */
-
 const FILE_MAP: Record<string, string> = {
   stok: 'stok.json',
   jadwal: 'jadwal.json',
@@ -46,8 +44,8 @@ export async function GET(req: NextRequest) {
   const file = req.nextUrl.searchParams.get('file')
 
   if (file) {
-    const nama = FILE_MAP[file]
-    if (!nama) {
+    const filePath = FILE_MAP[file]
+    if (!filePath) {
       return NextResponse.json({ error: 'file tidak dikenal' }, { status: 400 })
     }
     if (!cfg) {
@@ -58,7 +56,16 @@ export async function GET(req: NextRequest) {
     }
 
     try {
-      const { text } = await ghGet(cfg, nama)
+      if (file === 'jadwal') {
+        const jadwal = await bacaJadwal()
+        return NextResponse.json({
+          ok: true,
+          file: filePath,
+          data: jadwal,
+        })
+      }
+
+      const { text } = await ghGet(cfg, filePath)
       let data: unknown = null
 
       if (text) {
@@ -69,13 +76,13 @@ export async function GET(req: NextRequest) {
         }
       }
 
-      return NextResponse.json({ ok: true, file: nama, data })
-    } catch (err) {
+      return NextResponse.json({ ok: true, file: filePath, data })
+    } catch (error) {
       return NextResponse.json(
         {
           error:
-            err instanceof Error
-              ? err.message
+            error instanceof Error
+              ? error.message
               : 'Gagal membaca GitHub',
         },
         { status: 502 },
@@ -153,8 +160,11 @@ export async function POST(req: NextRequest) {
             { status: 400 },
           )
         }
-        const info = await ghRepoInfo(cfg)
-        return NextResponse.json({ ok: info.ok, pesan: info.pesan })
+        const result = await ghRepoInfo(cfg)
+        return NextResponse.json({
+          ok: result.ok,
+          pesan: result.pesan,
+        })
       }
 
       case 'sync-stok': {
@@ -172,7 +182,7 @@ export async function POST(req: NextRequest) {
           ok: true,
           jadwal: result.jadwal,
           trigger_id: result.jadwal.trigger_id,
-          pesan: `Bot lokal dipanggil — jadwal_berikutnya = SEKARANG (${result.jadwal.jadwal_berikutnya} WIB). Bot yang memantau jadwal.json akan membaca pemicu tersebut.`,
+          pesan: `Bot lokal dipanggil — jadwal_berikutnya = SEKARANG (${result.jadwal.jadwal_berikutnya} WIB).`,
         })
       }
 
@@ -183,7 +193,6 @@ export async function POST(req: NextRequest) {
             { status: 400 },
           )
         }
-
         const result = await postUnitSekarang(body.id)
         return NextResponse.json({
           ok: true,
@@ -203,30 +212,24 @@ export async function POST(req: NextRequest) {
       }
 
       case 'save-jadwal': {
-        const times =
-          Array.isArray(body.times) && body.times.length > 0
+        const rawTimes =
+          body.times?.length
             ? body.times.map(String)
-            : undefined
-        const jamDasar =
-          Array.isArray(body.jam_dasar) && body.jam_dasar.length > 0
-            ? body.jam_dasar.map(String)
-            : undefined
+            : body.jam_dasar?.length
+              ? body.jam_dasar.map(String)
+              : undefined
         const prepareMinutes = Number(body.prepare_minutes ?? 15)
 
         const jadwal = await simpanJadwal({
-          enabled:
-            typeof body.enabled === 'boolean' ? body.enabled : undefined,
-          aktif: typeof body.aktif === 'boolean' ? body.aktif : undefined,
-          times,
-          jam_dasar: jamDasar,
+          enabled: body.enabled,
+          aktif: body.aktif,
+          times: rawTimes,
+          jam_dasar: rawTimes,
           prepare_minutes: Number.isFinite(prepareMinutes)
             ? prepareMinutes
             : 15,
-          trigger_id:
-            typeof body.trigger_id === 'string'
-              ? body.trigger_id
-              : String(Date.now()),
-          cookies: typeof body.cookies === 'string' ? body.cookies : null,
+          trigger_id: body.trigger_id || String(Date.now()),
+          cookies: body.cookies,
         })
 
         return NextResponse.json({
@@ -237,8 +240,7 @@ export async function POST(req: NextRequest) {
       }
 
       case 'poll': {
-        const result = await pollRiwayat()
-        return NextResponse.json(result)
+        return NextResponse.json(await pollRiwayat())
       }
 
       default:
@@ -247,12 +249,12 @@ export async function POST(req: NextRequest) {
           { status: 400 },
         )
     }
-  } catch (err) {
+  } catch (error) {
     return NextResponse.json(
       {
         error:
-          err instanceof Error
-            ? err.message
+          error instanceof Error
+            ? error.message
             : 'Gagal menghubungi GitHub',
       },
       { status: 502 },
