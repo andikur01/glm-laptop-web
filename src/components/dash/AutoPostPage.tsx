@@ -65,7 +65,6 @@ const KARTU = 'hairline rounded-2xl bg-[#111111] p-5'
 const JUDUL = 'text-sm font-semibold text-[#F5F5F5] flex items-center gap-2'
 const BTN =
   'inline-flex items-center gap-2 h-10 px-4 rounded-xl text-sm cursor-pointer disabled:opacity-50 disabled:cursor-wait transition-colors'
-
 const JADWAL_DEFAULT: Jadwal = {
   enabled: true,
   aktif: true,
@@ -77,55 +76,41 @@ const JADWAL_DEFAULT: Jadwal = {
   terakhir_diubah: '-',
   trigger_id: '',
 }
-
 const PREPARE_OPTIONS = [0, 5, 10, 15, 30]
 const POLL_LOCK_MS = 20_000
+const STRICT_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/
 
 function normalizeTime(value: unknown): string | null {
-  const match = /^(\d{1,2})[.:](\d{1,2})$/.exec(String(value ?? '').trim())
-  if (!match) return null
+  const text = String(value ?? '').trim()
+  if (STRICT_TIME_PATTERN.test(text)) return text
 
-  const hours = Number(match[1])
-  const minutes = Number(match[2])
-  if (
-    !Number.isInteger(hours) ||
-    !Number.isInteger(minutes) ||
-    hours < 0 ||
-    hours > 23 ||
-    minutes < 0 ||
-    minutes > 59
-  ) {
-    return null
-  }
-
-  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
+  // Membaca nilai jadwal lama HH.MM agar data historis tetap tampil.
+  const legacyMatch = /^([01]\d|2[0-3])\.([0-5]\d)$/.exec(text)
+  return legacyMatch ? `${legacyMatch[1]}:${legacyMatch[2]}` : null
 }
 
 function normalizeTimes(values: unknown): string[] {
   if (!Array.isArray(values)) return []
-
   return values
     .map(normalizeTime)
     .filter((time): time is string => time !== null)
 }
 
 function jadwalDariApi(value: ApiJadwal): Jadwal {
-  const times = normalizeTimes(value.times ?? value.jam_dasar)
-  const finalTimes = times.length ? times : JADWAL_DEFAULT.times
-  const enabled = value.enabled ?? value.aktif ?? JADWAL_DEFAULT.enabled
+  const normalized = normalizeTimes(value.times ?? value.jam_dasar)
+  const times = normalized.length ? normalized : JADWAL_DEFAULT.times
+  const enabled = value.enabled ?? value.aktif ?? true
   const nextRun = value.next_run ?? value.jadwal_berikutnya ?? '-'
+  const originalTimes = normalizeTimes(value.jam_dasar)
 
   return {
     enabled,
     aktif: value.aktif ?? enabled,
-    times: finalTimes,
-    jam_dasar: normalizeTimes(value.jam_dasar).length
-      ? normalizeTimes(value.jam_dasar)
-      : finalTimes,
-    prepare_minutes:
-      Number.isFinite(Number(value.prepare_minutes))
-        ? Number(value.prepare_minutes)
-        : JADWAL_DEFAULT.prepare_minutes,
+    times,
+    jam_dasar: originalTimes.length ? originalTimes : times,
+    prepare_minutes: Number.isFinite(Number(value.prepare_minutes))
+      ? Number(value.prepare_minutes)
+      : JADWAL_DEFAULT.prepare_minutes,
     next_run: nextRun,
     jadwal_berikutnya: value.jadwal_berikutnya ?? nextRun,
     terakhir_diubah: value.terakhir_diubah ?? '-',
@@ -149,8 +134,29 @@ export default function AutoPostPage() {
   const [loadingStage, setLoadingStage] = useState('')
   const [botActive, setBotActive] = useState(false)
   const [botTimeout, setBotTimeout] = useState(false)
+
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const lastSaveTsRef = useRef(0)
+  const lastEditTsRef = useRef(0)
+  const editingRef = useRef(false)
+
+  const lockPolling = useCallback(() => {
+    editingRef.current = true
+    lastEditTsRef.current = Date.now()
+  }, [])
+
+  const unlockPolling = useCallback(() => {
+    editingRef.current = false
+    lastEditTsRef.current = Date.now()
+  }, [])
+
+  const isPollingLocked = useCallback(() => {
+    return (
+      editingRef.current ||
+      Date.now() - lastEditTsRef.current < POLL_LOCK_MS ||
+      Date.now() - lastSaveTsRef.current < POLL_LOCK_MS
+    )
+  }, [])
 
   const muatSemua = useCallback(async () => {
     try {
@@ -166,12 +172,12 @@ export default function AutoPostPage() {
       setBranch(cfg.branch || 'main')
       setTokenSet(!!cfg.tokenSet)
 
-      if (cfg.jadwal && Date.now() - lastSaveTsRef.current >= POLL_LOCK_MS) {
+      if (cfg.jadwal && !isPollingLocked()) {
         setJadwal(jadwalDariApi(cfg.jadwal))
       }
 
       if (cfg.tokenSet) {
-        const [riwayatResult, stokResult, cookiesResult] = await Promise.all([
+        const [historyResult, stockResult, cookiesResult] = await Promise.all([
           api<FileResponse<Riwayat[]>>('/api/github?file=riwayat'),
           api<FileResponse<{ id: string; merek: string }[]>>(
             '/api/github?file=stok',
@@ -180,13 +186,13 @@ export default function AutoPostPage() {
         ])
 
         setRiwayat(
-          Array.isArray(riwayatResult.data) ? riwayatResult.data : [],
+          Array.isArray(historyResult.data) ? historyResult.data : [],
         )
         setStokJumlah(
-          Array.isArray(stokResult.data) ? stokResult.data.length : null,
+          Array.isArray(stockResult.data) ? stockResult.data.length : null,
         )
 
-        if (cookiesResult.data !== null) {
+        if (cookiesResult.data !== null && !isPollingLocked()) {
           if (typeof cookiesResult.data === 'string') {
             try {
               setCookies(
@@ -203,19 +209,20 @@ export default function AutoPostPage() {
     } catch {
       // Token belum ada atau layanan GitHub sedang offline.
     }
-  }, [])
+  }, [isPollingLocked])
 
   useEffect(() => {
     void muatSemua()
-    const refreshTimer = setInterval(() => {
-      void muatSemua()
-    }, 30_000)
+    const refreshTimer = setInterval(() => void muatSemua(), 30_000)
 
     return () => {
       clearInterval(refreshTimer)
       if (pollRef.current) clearInterval(pollRef.current)
     }
   }, [muatSemua])
+
+  const beginEditing = () => lockPolling()
+  const finishEditing = () => unlockPolling()
 
   const simpanKoneksi = async () => {
     setBusy('simpan')
@@ -226,26 +233,23 @@ export default function AutoPostPage() {
       })
       setTokenSet(true)
 
-      const testResult = await api<{ ok: boolean; pesan: string }>(
-        '/api/github',
-        {
-          method: 'POST',
-          keepalive: true,
-          json: { action: 'test' },
-        },
-      )
+      const result = await api<{ ok: boolean; pesan: string }>('/api/github', {
+        method: 'POST',
+        keepalive: true,
+        json: { action: 'test' },
+      })
 
-      setStatus({ ok: testResult.ok, pesan: testResult.pesan })
+      setStatus({ ok: result.ok, pesan: result.pesan })
       toast.success(
-        testResult.ok
+        result.ok
           ? 'Koneksi GitHub berhasil!'
           : 'Koneksi gagal — cek pesan di bawah.',
       )
       setToken('')
       await muatSemua()
-    } catch (err) {
+    } catch (error) {
       toast.error(
-        err instanceof Error ? err.message : 'Gagal menyimpan koneksi',
+        error instanceof Error ? error.message : 'Gagal menyimpan koneksi',
       )
     } finally {
       setBusy('')
@@ -262,8 +266,8 @@ export default function AutoPostPage() {
       })
       toast.success(result.pesan || 'Stok tersinkron ke GitHub.')
       await muatSemua()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Sinkron gagal')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Sinkron gagal')
     } finally {
       setBusy('')
     }
@@ -275,7 +279,6 @@ export default function AutoPostPage() {
       const maxAttempts = 13
       const interval = setInterval(async () => {
         attempts++
-
         try {
           const ack = await api<
             FileResponse<{ trigger_id?: string } | string>
@@ -323,11 +326,12 @@ export default function AutoPostPage() {
 
       if (result.ok) {
         const triggerId =
-          result.trigger_id ?? result.jadwal?.trigger_id ?? Date.now().toString()
+          result.trigger_id ??
+          result.jadwal?.trigger_id ??
+          Date.now().toString()
         setLoadingStage('2/3 Menunggu bot HP membaca jadwal...')
 
-        const acknowledged = await pollWorkerAck(triggerId)
-        if (acknowledged) {
+        if (await pollWorkerAck(triggerId)) {
           setBotActive(true)
           toast.success('Bot HP Aktif & Jadwal Tersinkron!')
         } else {
@@ -337,8 +341,8 @@ export default function AutoPostPage() {
       } else {
         toast.error(result.pesan)
       }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Pemicu gagal')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Pemicu gagal')
     } finally {
       setBusy('')
       setLoadingStage('')
@@ -355,8 +359,8 @@ export default function AutoPostPage() {
       })
       toast.success(result.pesan || 'Stok tersinkron dari GitHub.')
       await muatSemua()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Tarik stok gagal')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Tarik stok gagal')
     } finally {
       setBusy('')
     }
@@ -368,10 +372,11 @@ export default function AutoPostPage() {
     setBotTimeout(false)
     setLoadingStage('1/3 Menyimpan jadwal & cookies ke GitHub...')
     lastSaveTsRef.current = Date.now()
+    lastEditTsRef.current = Date.now()
+    editingRef.current = false
 
     try {
       let cookiesData: string | null = null
-
       if (cookies.trim()) {
         try {
           JSON.parse(cookies)
@@ -382,16 +387,16 @@ export default function AutoPostPage() {
         }
       }
 
-      const triggerId = Date.now().toString()
-      const chosenTimes = jadwal.times.map(normalizeTime).filter(
-        (time): time is string => time !== null,
-      )
-
-      if (chosenTimes.length === 0) {
-        toast.error('Tambahkan setidaknya satu jam posting yang valid.')
+      if (
+        jadwal.times.length === 0 ||
+        jadwal.times.some((time) => !STRICT_TIME_PATTERN.test(time))
+      ) {
+        toast.error('Setiap jam harus memakai format HH:MM yang valid (00:00–23:59).')
         return
       }
 
+      const triggerId = Date.now().toString()
+      const chosenTimes = [...jadwal.times]
       const result = await api<{
         ok: boolean
         jadwal: ApiJadwal
@@ -412,9 +417,10 @@ export default function AutoPostPage() {
       })
 
       lastSaveTsRef.current = Date.now()
+      lastEditTsRef.current = Date.now()
 
       if (result.jadwal) {
-        const savedSchedule = jadwalDariApi({
+        const saved = jadwalDariApi({
           ...result.jadwal,
           enabled: result.jadwal.enabled ?? jadwal.enabled,
           aktif: result.jadwal.aktif ?? jadwal.enabled,
@@ -425,33 +431,33 @@ export default function AutoPostPage() {
           trigger_id: result.jadwal.trigger_id ?? triggerId,
         })
 
-        setJadwal(savedSchedule)
+        setJadwal(saved)
         window.dispatchEvent(
           new CustomEvent('glm-jadwal-updated', {
             detail: {
-              enabled: savedSchedule.enabled,
-              aktif: savedSchedule.aktif,
-              times: savedSchedule.times,
-              jam_dasar: savedSchedule.jam_dasar,
-              prepare_minutes: savedSchedule.prepare_minutes,
-              trigger_id: savedSchedule.trigger_id,
+              enabled: saved.enabled,
+              aktif: saved.aktif,
+              times: saved.times,
+              jam_dasar: saved.jam_dasar,
+              prepare_minutes: saved.prepare_minutes,
+              trigger_id: saved.trigger_id,
             },
           }),
         )
       }
 
       setLoadingStage('2/3 Menunggu bot HP membaca jadwal...')
-      const acknowledged = await pollWorkerAck(triggerId)
-
-      if (acknowledged) {
+      if (await pollWorkerAck(triggerId)) {
         setBotActive(true)
         toast.success('Bot HP Aktif & Jadwal Tersinkron!')
       } else {
         setBotTimeout(true)
         toast.info('File tersimpan di GitHub. Menunggu siklus cek worker HP.')
       }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan jadwal')
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Gagal menyimpan jadwal',
+      )
     } finally {
       setBusy('')
       setLoadingStage('')
@@ -460,30 +466,18 @@ export default function AutoPostPage() {
 
   const ubahJam = (index: number, value: string) => {
     const times = [...jadwal.times]
-    times[index] = value
-    setJadwal({
-      ...jadwal,
-      times,
-      jam_dasar: times,
-    })
+    times[index] = value.slice(0, 5)
+    setJadwal((current) => ({ ...current, times, jam_dasar: times }))
   }
 
   const hapusJam = (index: number) => {
     const times = jadwal.times.filter((_, currentIndex) => currentIndex !== index)
-    setJadwal({
-      ...jadwal,
-      times,
-      jam_dasar: times,
-    })
+    setJadwal((current) => ({ ...current, times, jam_dasar: times }))
   }
 
   const tambahJam = () => {
     const times = [...jadwal.times, '20:00']
-    setJadwal({
-      ...jadwal,
-      times,
-      jam_dasar: times,
-    })
+    setJadwal((current) => ({ ...current, times, jam_dasar: times }))
   }
 
   return (
@@ -572,7 +566,6 @@ export default function AutoPostPage() {
             <Save className="w-4 h-4" aria-hidden="true" />
             {busy === 'simpan' ? 'Menyimpan...' : 'Simpan & Uji Koneksi'}
           </button>
-
           {status && (
             <span
               className={`inline-flex items-center gap-1.5 text-sm ${
@@ -596,9 +589,10 @@ export default function AutoPostPage() {
           Sinkron Stok &amp; Post Langsung
         </h3>
         <p className="text-[13px] text-[#9C9C9C] mt-2 leading-relaxed">
-          Sinkronkan katalog web ke <span className="text-[#C9A96E]">stok.json</span>,
-          unggah foto ke folder <span className="text-[#C9A96E]">images/</span>,
-          atau picu bot lokal untuk memproses unit.
+          Sinkronkan katalog web ke{' '}
+          <span className="text-[#C9A96E]">stok.json</span>, unggah foto ke
+          folder <span className="text-[#C9A96E]">images/</span>, atau picu bot
+          lokal untuk memproses unit.
         </p>
 
         <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -721,12 +715,25 @@ export default function AutoPostPage() {
           <p className="text-xs text-[#9C9C9C] mb-2">Jam dasar posting:</p>
           <div className="flex flex-wrap items-center gap-2">
             {jadwal.times.map((jam, index) => (
-              <span key={`jam-${index}`} className="inline-flex items-center gap-1">
+              <span
+                key={`jam-${index}`}
+                className="inline-flex items-center gap-1"
+              >
                 <input
-                  type="time"
-                  value={normalizeTime(jam) ?? ''}
-                  onChange={(event) => ubahJam(index, event.target.value)}
-                  className="h-9 rounded-xl bg-white/[0.04] hairline px-3 text-sm text-[#F5F5F5] outline-none focus:border-[#C9A96E]/50"
+                  type="text"
+                  maxLength={5}
+                  placeholder="07:30"
+                  value={jam}
+                  onFocus={beginEditing}
+                  onPointerDown={beginEditing}
+                  onChange={(event) => {
+                    beginEditing()
+                    ubahJam(index, event.target.value)
+                  }}
+                  onBlur={finishEditing}
+                  aria-label={`Jam posting ${index + 1}`}
+                  aria-invalid={jam.length > 0 && !STRICT_TIME_PATTERN.test(jam)}
+                  className="h-9 w-20 rounded-xl bg-white/[0.04] hairline px-3 text-sm text-[#F5F5F5] outline-none focus:border-[#C9A96E]/50"
                 />
                 {jadwal.times.length > 1 && (
                   <button
@@ -750,6 +757,13 @@ export default function AutoPostPage() {
               Tambah Jam
             </button>
           </div>
+          {jadwal.times.some(
+            (time) => time.length > 0 && !STRICT_TIME_PATTERN.test(time),
+          ) && (
+            <p className="mt-2 text-xs text-amber-300">
+              Gunakan format HH:MM, misalnya 07:30 (00:00 sampai 23:59).
+            </p>
+          )}
         </div>
 
         <div className="mt-4">
@@ -785,7 +799,13 @@ export default function AutoPostPage() {
             </span>
             <textarea
               value={cookies}
-              onChange={(event) => setCookies(event.target.value)}
+              onFocus={beginEditing}
+              onPointerDown={beginEditing}
+              onChange={(event) => {
+                beginEditing()
+                setCookies(event.target.value)
+              }}
+              onBlur={finishEditing}
               rows={5}
               className="mt-1 w-full rounded-xl bg-white/[0.04] hairline px-3.5 py-2.5 text-sm text-[#F5F5F5] outline-none focus:border-[#C9A96E]/50 placeholder:text-[#6f6f6f] font-mono resize-y"
               placeholder='{"c_user": "...", "xs": "...", "datr": "..."}'
